@@ -1,0 +1,7 @@
+UpscaylWorker Third-Party Notices
+
+1. libsmb2
+Copyright (C) 2016-2026 Ronnie Sahlberg and contributors.
+Licensed under the GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later).
+See SMB/LICENCE-LGPL-2.1.txt and SMB/COPYING for the full license text and conditions.
+Source code for SMBTransport is included in SMB/.
