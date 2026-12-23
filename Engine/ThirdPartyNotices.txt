@@ -1,0 +1,59 @@
+UpscaylEngine native dependencies
+
+Upscayl NCNN adapter
+  Revision: 0beb39028a0ddd83250e845b4c3333c0675e3b97
+  License: GNU Affero General Public License v3.0
+  License text: ThirdParty/upscayl-ncnn/LICENSE
+
+NCNN
+  Revision: 6125c9f47cd14b589de0521350668cf9d3d37e3c
+  License: BSD 3-Clause
+  License text: ThirdParty/upscayl-ncnn/src/ncnn/LICENSE.txt
+
+libwebp
+  Revision: 8ea81561d2fdd382da60f57958741a7c23a18eb6
+  License: BSD 3-Clause
+  License text: ThirdParty/upscayl-ncnn/src/libwebp/COPYING
+
+glslang
+  Revision: 4afd69177258d0636f78d2c4efb823ab6382a187
+  License: BSD 3-Clause
+  License text: ThirdParty/upscayl-ncnn/src/ncnn/glslang/LICENSE.txt
+
+MoltenVK
+  Revision: 5189f8de86ec365860f63bf1da736815cfaea5cd
+  License: Apache License 2.0
+  License text: ThirdParty/MoltenVK/LICENSE
+
+MoltenVK build dependencies
+  cereal
+    Revision: a56bad8bbb770ee266e930c95d37fff2a5be7fea
+    License: BSD 3-Clause
+    License text: ThirdParty/MoltenVK/External/cereal/LICENSE
+  Vulkan-Headers
+    Revision: e3b1eec08173d6b825cd3ac88c885a63b621504a
+    License: Apache-2.0 and MIT
+    License text: ThirdParty/MoltenVK/External/Vulkan-Headers/LICENSE.md
+  SPIRV-Cross
+    Revision: aa217aeb6c9f0ace7a0ab233b28807edf45eb165
+    License: Apache License 2.0
+    License text: ThirdParty/MoltenVK/External/SPIRV-Cross/LICENSE
+  SPIRV-Tools
+    Revision: 0d6fd73ca73830ccab5fa1f00ed5ed40124e2c55
+    License: Apache License 2.0
+    License text: ThirdParty/MoltenVK/External/SPIRV-Tools/LICENSE
+  SPIRV-Headers
+    Revision: 29981f65241605e08b0ede4cfeb999fe3b723c6a
+    License: MIT (some files are public domain/MIT)
+    License text: ThirdParty/MoltenVK/External/SPIRV-Tools/external/spirv-headers/LICENSE
+  Vulkan-Tools
+    Revision: 8c66b352925cb771f793a4d3220b1321ae0febf1
+    License: Apache License 2.0
+    License text: ThirdParty/MoltenVK/External/Vulkan-Tools/LICENSE.txt
+  Volk
+    Revision: 776893306c5d3b22b6185b5d4a258b81d94572bf
+    License: MIT
+    License text: ThirdParty/MoltenVK/External/Volk/LICENSE.md
+
+The digital-art-4x model files are intentionally not included until their
+independent redistribution terms are verified.

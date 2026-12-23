@@ -1,0 +1,756 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01AEE2BC31ADA115379296C1 /* Locations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13ED2FD2A173A92BDA5875F7 /* Locations.swift */; };
+		04638A2CAECCDF4E9724575A /* smb2-cmd-lock.c in Sources */ = {isa = PBXBuildFile; fileRef = 3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */; };
+		051C506273043C181B64D3BC /* sync.c in Sources */ = {isa = PBXBuildFile; fileRef = 359E0C75CEF3273592C5EA1C /* sync.c */; };
+		07735A11C601862B34F4A3CC /* sha224-256.c in Sources */ = {isa = PBXBuildFile; fileRef = 0481BDF7D0592901AA619162 /* sha224-256.c */; };
+		0D97EEBD162FEF2F390345FB /* spnego-wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = 6B7FD5B01F1D2932EA4A12A4 /* spnego-wrapper.c */; };
+		0F4544717838BBB2ABA1C65B /* smb2-cmd-oplock-break.c in Sources */ = {isa = PBXBuildFile; fileRef = 88D5F80D5C5F06D4D38D0FF5 /* smb2-cmd-oplock-break.c */; };
+		11AB1DAB20DD420BF42D0708 /* smb2-cmd-query-info.c in Sources */ = {isa = PBXBuildFile; fileRef = 62B0251ECDBEC267F7B5A084 /* smb2-cmd-query-info.c */; };
+		178AD67307EE0D1069ED9C02 /* SMBTransport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5C551396942A5762BBD84711 /* SMBTransport.framework */; };
+		18C221BE8B462B43F6C06A7C /* smb2-cmd-error.c in Sources */ = {isa = PBXBuildFile; fileRef = 3AA02BEEDCC8E93455C98E90 /* smb2-cmd-error.c */; };
+		194CD363398895832B8E3E93 /* smb2-cmd-tree-disconnect.c in Sources */ = {isa = PBXBuildFile; fileRef = 8F51AD9913573EFBA4B0B484 /* smb2-cmd-tree-disconnect.c */; };
+		1A48F303A33D611EB97AD32A /* Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66AEB2DD430DF84ECDEDAE4D /* Sections.swift */; };
+		1B446ECD9DD1E65DB4EB67C0 /* quic.c in Sources */ = {isa = PBXBuildFile; fileRef = 538D5033841CF59AACE9D2D0 /* quic.c */; };
+		1B6322877B4E3A7FEB3E880E /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BEB8AD7C01A5BAF158584D7 /* Storage.swift */; };
+		1B7350692F775D851FE74E84 /* md5.c in Sources */ = {isa = PBXBuildFile; fileRef = C60481F43C9344BC00A0347C /* md5.c */; };
+		1EBBC68669684A4FDDCB4903 /* ThirdParty.txt in Resources */ = {isa = PBXBuildFile; fileRef = 2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */; };
+		2456742CB0F9D7799F89D513 /* init.c in Sources */ = {isa = PBXBuildFile; fileRef = BF4DB7E872C37BA008F48DE6 /* init.c */; };
+		26E008F34C8D20AC587E5BEB /* sha384-512.c in Sources */ = {isa = PBXBuildFile; fileRef = 01D38AB14023CF56F754E857 /* sha384-512.c */; };
+		293221FFDD644044C5C3C0E6 /* hmac-md5.c in Sources */ = {isa = PBXBuildFile; fileRef = 25A73B708A6467B4FC29B0AD /* hmac-md5.c */; };
+		2C04D691860B9339BBBEC9BF /* smb2-data-file-info.c in Sources */ = {isa = PBXBuildFile; fileRef = A83EF22A8AA352AF4B5EECBC /* smb2-data-file-info.c */; };
+		2E4BE5D5F38095E1C874EFE7 /* asn1-ber.c in Sources */ = {isa = PBXBuildFile; fileRef = 605E293A6407EFC942060C36 /* asn1-ber.c */; };
+		3469755EB9ABE82F29701754 /* smb2-cmd-negotiate.c in Sources */ = {isa = PBXBuildFile; fileRef = F09C47AA9CF76F1CDE59F371 /* smb2-cmd-negotiate.c */; };
+		35943A55C9955651654DE5E7 /* smb3-seal.c in Sources */ = {isa = PBXBuildFile; fileRef = 7E367350D33CE970751D9160 /* smb3-seal.c */; };
+		3667CDE8BCEDC6EEBE6A14DB /* smb2-cmd-logoff.c in Sources */ = {isa = PBXBuildFile; fileRef = 7E2FA8147134529868E10C2D /* smb2-cmd-logoff.c */; };
+		374DC53739067D5239D651BB /* timestamps.c in Sources */ = {isa = PBXBuildFile; fileRef = 98C046E142C25764F1502C61 /* timestamps.c */; };
+		40761054EF767C7AE88E3DB8 /* md4c.c in Sources */ = {isa = PBXBuildFile; fileRef = 584179B47FB294104BCBBA50 /* md4c.c */; };
+		4768A11F9C3C9B4882D41EA3 /* Browser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91944EE74FA882F337D6092 /* Browser.swift */; };
+		4B8F961ACF78F17670C6A011 /* smb2-cmd-flush.c in Sources */ = {isa = PBXBuildFile; fileRef = DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */; };
+		4BAD3317D2E0D7ECF4108094 /* ntlmssp.c in Sources */ = {isa = PBXBuildFile; fileRef = E9F926D643BE60F4FDE0AD96 /* ntlmssp.c */; };
+		567A32FF391A4CDA1C37535D /* smb2-cmd-session-setup.c in Sources */ = {isa = PBXBuildFile; fileRef = 50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */; };
+		57132CA7D8D4D89606616707 /* SMBTransport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 5C551396942A5762BBD84711 /* SMBTransport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		5E76455C24539FCE13DA2536 /* Options.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AD2067CD82CB7644B46663 /* Options.swift */; };
+		60D257C206851E1815DE465F /* usha.c in Sources */ = {isa = PBXBuildFile; fileRef = 972F4997D78F2EA50BDC3AAD /* usha.c */; };
+		6961D9E28A749EBBF7DDA995 /* aes-armv8.c in Sources */ = {isa = PBXBuildFile; fileRef = D305BCB9A0290109C7619600 /* aes-armv8.c */; };
+		6CDF6D26838E099C711FD5C1 /* smb2-cmd-close.c in Sources */ = {isa = PBXBuildFile; fileRef = D6D86A1E2CC4FF58E31332BF /* smb2-cmd-close.c */; };
+		6D288E68FA158651F77B6516 /* smb2-data-security-descriptor.c in Sources */ = {isa = PBXBuildFile; fileRef = 084EBE2C2CC21B1F1DC3BE69 /* smb2-data-security-descriptor.c */; };
+		6E057B249100651B702A1C1A /* pdu.c in Sources */ = {isa = PBXBuildFile; fileRef = 9CDF72BD2455DFAFF40A873D /* pdu.c */; };
+		6F7507815A5244090EB0610B /* aes_apple.c in Sources */ = {isa = PBXBuildFile; fileRef = C4C71D2076BECC78F65E15E6 /* aes_apple.c */; };
+		7214857D431FAAE237FA5EDE /* smb2-cmd-tree-connect.c in Sources */ = {isa = PBXBuildFile; fileRef = 30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */; };
+		7C963F29B6E594FAB4E7629F /* errors.c in Sources */ = {isa = PBXBuildFile; fileRef = 3722D8CBD25857E8283D8BFB /* errors.c */; };
+		88666830337523C28F3F6B05 /* smbdirect.c in Sources */ = {isa = PBXBuildFile; fileRef = 2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */; };
+		8C27B7FE652A96D6C1AE122A /* smb2-signing.c in Sources */ = {isa = PBXBuildFile; fileRef = FB4AAB2FE4D1483690C429F5 /* smb2-signing.c */; };
+		8D64C227387B859D62A90099 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D5C8828A4529BF4A404DFD /* Model.swift */; };
+		8E9AA4C385EBB040A089A5F5 /* smb2-cmd-ioctl.c in Sources */ = {isa = PBXBuildFile; fileRef = 6B1419E7D907B7B461B2F455 /* smb2-cmd-ioctl.c */; };
+		92BC830C6A16D3B028B8A502 /* smb2-cmd-notify-change.c in Sources */ = {isa = PBXBuildFile; fileRef = 730B67DF90183C2B3586837F /* smb2-cmd-notify-change.c */; };
+		9D3260C63572775C4F5EF4D0 /* smb2-share-enum.c in Sources */ = {isa = PBXBuildFile; fileRef = C99433DD0ED9E4971C2B12C6 /* smb2-share-enum.c */; };
+		9DE1ECF82E1694A4CFF3E996 /* sha1.c in Sources */ = {isa = PBXBuildFile; fileRef = AD251E223059935286E89D41 /* sha1.c */; };
+		9F8CC0CE521042D03081C40F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2716457D22540EBE0AE0EA51 /* Assets.xcassets */; };
+		9F9C09496A318335DB95129E /* aes128ccm.c in Sources */ = {isa = PBXBuildFile; fileRef = 4376CA75C9A9FBEE9A58B419 /* aes128ccm.c */; };
+		A4FD30A219681FE2373A57C2 /* smb2-cmd-cancel.c in Sources */ = {isa = PBXBuildFile; fileRef = 1653515A29DF193B0B468108 /* smb2-cmd-cancel.c */; };
+		A60E8FF782FE2BDD2F9EF82A /* smb2-cmd-query-directory.c in Sources */ = {isa = PBXBuildFile; fileRef = 126FF9F52C10262C16193A92 /* smb2-cmd-query-directory.c */; };
+		AE6033F70DB3740427031B2F /* hmac.c in Sources */ = {isa = PBXBuildFile; fileRef = 39555C03B306737EA8E08C21 /* hmac.c */; };
+		B063BC6FD803E4D97E8A1A7D /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA51996782823777F0A804A1 /* Main.swift */; };
+		B473DFA0ADA845622A7178A8 /* aes_reference.c in Sources */ = {isa = PBXBuildFile; fileRef = 58FB7FA43140E326201F18AC /* aes_reference.c */; };
+		B8DE00FDDA1B23AD0AE32D98 /* smb2-data-filesystem-info.c in Sources */ = {isa = PBXBuildFile; fileRef = 58932F66CB3A41BB1E53D416 /* smb2-data-filesystem-info.c */; };
+		B96591279FAF4F656A8C8086 /* smb2-cmd-write.c in Sources */ = {isa = PBXBuildFile; fileRef = F23AD729BFD0376863F44B7C /* smb2-cmd-write.c */; };
+		C2FCE1137C31E65E17EA3E71 /* alloc.c in Sources */ = {isa = PBXBuildFile; fileRef = 9E993F5FF356BE937811802B /* alloc.c */; };
+		C4D6D90D3DBB33F4810819D5 /* Journal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 754186472424546C29020916 /* Journal.swift */; };
+		C51E1F7DDEEB9D36CB84CD9B /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = F1D8EFE3CF2E608B0A6E3013 /* aes.c */; };
+		C81A89ACB52FD2BC07F18162 /* compat.c in Sources */ = {isa = PBXBuildFile; fileRef = 53AACD424794CCAA3D6772DC /* compat.c */; };
+		C8C049D411B9C1A0BA1A0748 /* socket.c in Sources */ = {isa = PBXBuildFile; fileRef = 8DA65980F10A7557ADE3628A /* socket.c */; };
+		CAEC714B37B144539DCE2F54 /* smb2-cmd-create.c in Sources */ = {isa = PBXBuildFile; fileRef = DD743E164151D952B3F420DC /* smb2-cmd-create.c */; };
+		CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776D428702298C79B265C646 /* Inference.swift */; };
+		CBCCE1E8CE5325C21BB98A5C /* smb2-data-reparse-point.c in Sources */ = {isa = PBXBuildFile; fileRef = B2B1957DA18AECD2315948E2 /* smb2-data-reparse-point.c */; };
+		CC0A31F9E5AF5CEE2D18D7FD /* libsmb2.c in Sources */ = {isa = PBXBuildFile; fileRef = C5A52FFB17C8386863BD624C /* libsmb2.c */; };
+		CCD59FBCEE14C592DB03ADF9 /* smb2-cmd-echo.c in Sources */ = {isa = PBXBuildFile; fileRef = 128F52ABB815DEC3A172575D /* smb2-cmd-echo.c */; };
+		D728E868090E421A8160B72B /* krb5-wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = D7E87C92C1EA5F9C35D827B1 /* krb5-wrapper.c */; };
+		DA3C3905E6FD831FD8C64031 /* Network.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11306CC46B26C5C74FB56B7 /* Network.swift */; };
+		E86679A089BF9E2AE545EAB7 /* unicode.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F79884D30F57C9E7E15D98D /* unicode.c */; };
+		F384D595B538F70144FC14D7 /* Worker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25F50FB535958D647A2EE455 /* Worker.swift */; };
+		F3CC883CE10994D931E87DF8 /* smb2-cmd-read.c in Sources */ = {isa = PBXBuildFile; fileRef = CB20767A79398C55E47922F7 /* smb2-cmd-read.c */; };
+		FAF73E6239164665150ED3F5 /* DeviceCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682F2FC4405706E347E4E058 /* DeviceCheck.swift */; };
+		FB9823A56E6585BC685FEE57 /* smb2-cmd-set-info.c in Sources */ = {isa = PBXBuildFile; fileRef = 196930DF3BDC38486D5F952C /* smb2-cmd-set-info.c */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D60E6DD00B73EE4143720BEE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E8A216441092A02CAEC0F3FA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7BF6D992DACBC2E9DE3EC4A3;
+			remoteInfo = SMBTransport;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2733E314597325A7BE1C6413 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				57132CA7D8D4D89606616707 /* SMBTransport.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		01D38AB14023CF56F754E857 /* sha384-512.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sha384-512.c"; sourceTree = "<group>"; };
+		0481BDF7D0592901AA619162 /* sha224-256.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sha224-256.c"; sourceTree = "<group>"; };
+		084EBE2C2CC21B1F1DC3BE69 /* smb2-data-security-descriptor.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-data-security-descriptor.c"; sourceTree = "<group>"; };
+		126FF9F52C10262C16193A92 /* smb2-cmd-query-directory.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-query-directory.c"; sourceTree = "<group>"; };
+		128F52ABB815DEC3A172575D /* smb2-cmd-echo.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-echo.c"; sourceTree = "<group>"; };
+		13ED2FD2A173A92BDA5875F7 /* Locations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locations.swift; sourceTree = "<group>"; };
+		1653515A29DF193B0B468108 /* smb2-cmd-cancel.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-cancel.c"; sourceTree = "<group>"; };
+		196930DF3BDC38486D5F952C /* smb2-cmd-set-info.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-set-info.c"; sourceTree = "<group>"; };
+		25A73B708A6467B4FC29B0AD /* hmac-md5.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "hmac-md5.c"; sourceTree = "<group>"; };
+		25F50FB535958D647A2EE455 /* Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Worker.swift; sourceTree = "<group>"; };
+		2716457D22540EBE0AE0EA51 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdParty.txt; sourceTree = "<group>"; };
+		2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = smbdirect.c; sourceTree = "<group>"; };
+		30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-tree-connect.c"; sourceTree = "<group>"; };
+		359E0C75CEF3273592C5EA1C /* sync.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = sync.c; sourceTree = "<group>"; };
+		3722D8CBD25857E8283D8BFB /* errors.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = errors.c; sourceTree = "<group>"; };
+		39555C03B306737EA8E08C21 /* hmac.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = hmac.c; sourceTree = "<group>"; };
+		3AA02BEEDCC8E93455C98E90 /* smb2-cmd-error.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-error.c"; sourceTree = "<group>"; };
+		3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-lock.c"; sourceTree = "<group>"; };
+		3F79884D30F57C9E7E15D98D /* unicode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = unicode.c; sourceTree = "<group>"; };
+		4376CA75C9A9FBEE9A58B419 /* aes128ccm.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes128ccm.c; sourceTree = "<group>"; };
+		50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-session-setup.c"; sourceTree = "<group>"; };
+		538D5033841CF59AACE9D2D0 /* quic.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = quic.c; sourceTree = "<group>"; };
+		53AACD424794CCAA3D6772DC /* compat.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = compat.c; sourceTree = "<group>"; };
+		584179B47FB294104BCBBA50 /* md4c.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = md4c.c; sourceTree = "<group>"; };
+		58932F66CB3A41BB1E53D416 /* smb2-data-filesystem-info.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-data-filesystem-info.c"; sourceTree = "<group>"; };
+		58FB7FA43140E326201F18AC /* aes_reference.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes_reference.c; sourceTree = "<group>"; };
+		5C551396942A5762BBD84711 /* SMBTransport.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = SMBTransport.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		605E293A6407EFC942060C36 /* asn1-ber.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "asn1-ber.c"; sourceTree = "<group>"; };
+		62B0251ECDBEC267F7B5A084 /* smb2-cmd-query-info.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-query-info.c"; sourceTree = "<group>"; };
+		66AEB2DD430DF84ECDEDAE4D /* Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sections.swift; sourceTree = "<group>"; };
+		682F2FC4405706E347E4E058 /* DeviceCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCheck.swift; sourceTree = "<group>"; };
+		6B1419E7D907B7B461B2F455 /* smb2-cmd-ioctl.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-ioctl.c"; sourceTree = "<group>"; };
+		6B7FD5B01F1D2932EA4A12A4 /* spnego-wrapper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "spnego-wrapper.c"; sourceTree = "<group>"; };
+		730B67DF90183C2B3586837F /* smb2-cmd-notify-change.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-notify-change.c"; sourceTree = "<group>"; };
+		754186472424546C29020916 /* Journal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Journal.swift; sourceTree = "<group>"; };
+		776D428702298C79B265C646 /* Inference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inference.swift; sourceTree = "<group>"; };
+		7BEB8AD7C01A5BAF158584D7 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
+		7CF61308B451CAC3E34A88BB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		7E2FA8147134529868E10C2D /* smb2-cmd-logoff.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-logoff.c"; sourceTree = "<group>"; };
+		7E367350D33CE970751D9160 /* smb3-seal.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb3-seal.c"; sourceTree = "<group>"; };
+		85D5C8828A4529BF4A404DFD /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
+		88D5F80D5C5F06D4D38D0FF5 /* smb2-cmd-oplock-break.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-oplock-break.c"; sourceTree = "<group>"; };
+		8DA65980F10A7557ADE3628A /* socket.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = socket.c; sourceTree = "<group>"; };
+		8F51AD9913573EFBA4B0B484 /* smb2-cmd-tree-disconnect.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-tree-disconnect.c"; sourceTree = "<group>"; };
+		972F4997D78F2EA50BDC3AAD /* usha.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = usha.c; sourceTree = "<group>"; };
+		98C046E142C25764F1502C61 /* timestamps.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = timestamps.c; sourceTree = "<group>"; };
+		9CDF72BD2455DFAFF40A873D /* pdu.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = pdu.c; sourceTree = "<group>"; };
+		9E993F5FF356BE937811802B /* alloc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = alloc.c; sourceTree = "<group>"; };
+		A83EF22A8AA352AF4B5EECBC /* smb2-data-file-info.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-data-file-info.c"; sourceTree = "<group>"; };
+		AD251E223059935286E89D41 /* sha1.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = sha1.c; sourceTree = "<group>"; };
+		B2B1957DA18AECD2315948E2 /* smb2-data-reparse-point.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-data-reparse-point.c"; sourceTree = "<group>"; };
+		BF4DB7E872C37BA008F48DE6 /* init.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = init.c; sourceTree = "<group>"; };
+		C4C71D2076BECC78F65E15E6 /* aes_apple.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes_apple.c; sourceTree = "<group>"; };
+		C5A52FFB17C8386863BD624C /* libsmb2.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = libsmb2.c; sourceTree = "<group>"; };
+		C60481F43C9344BC00A0347C /* md5.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = md5.c; sourceTree = "<group>"; };
+		C91944EE74FA882F337D6092 /* Browser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser.swift; sourceTree = "<group>"; };
+		C99433DD0ED9E4971C2B12C6 /* smb2-share-enum.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-share-enum.c"; sourceTree = "<group>"; };
+		CB20767A79398C55E47922F7 /* smb2-cmd-read.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-read.c"; sourceTree = "<group>"; };
+		CD2938441790D4EC70C54968 /* SMB.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SMB.h; sourceTree = "<group>"; };
+		D1AD2067CD82CB7644B46663 /* Options.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Options.swift; sourceTree = "<group>"; };
+		D305BCB9A0290109C7619600 /* aes-armv8.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "aes-armv8.c"; sourceTree = "<group>"; };
+		D6D86A1E2CC4FF58E31332BF /* smb2-cmd-close.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-close.c"; sourceTree = "<group>"; };
+		D7E87C92C1EA5F9C35D827B1 /* krb5-wrapper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "krb5-wrapper.c"; sourceTree = "<group>"; };
+		DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-flush.c"; sourceTree = "<group>"; };
+		DD743E164151D952B3F420DC /* smb2-cmd-create.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-create.c"; sourceTree = "<group>"; };
+		DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = UpscaylWorker.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E11306CC46B26C5C74FB56B7 /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
+		E9F926D643BE60F4FDE0AD96 /* ntlmssp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ntlmssp.c; sourceTree = "<group>"; };
+		EA51996782823777F0A804A1 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+		F09C47AA9CF76F1CDE59F371 /* smb2-cmd-negotiate.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-negotiate.c"; sourceTree = "<group>"; };
+		F1D8EFE3CF2E608B0A6E3013 /* aes.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes.c; sourceTree = "<group>"; };
+		F23AD729BFD0376863F44B7C /* smb2-cmd-write.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-write.c"; sourceTree = "<group>"; };
+		FB4AAB2FE4D1483690C429F5 /* smb2-signing.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-signing.c"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F92F55C028E2B934A7E95384 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				178AD67307EE0D1069ED9C02 /* SMBTransport.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1681664290A7C2FF8ACCD759 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5C551396942A5762BBD84711 /* SMBTransport.framework */,
+				DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		56D0D4DD315BB7A59F1734F8 = {
+			isa = PBXGroup;
+			children = (
+				2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */,
+				60361F2E74B7F3F813A7CBD7 /* App */,
+				C5E37E4405191E3AEADB4043 /* Core */,
+				B689A581DFBC6C01FCA7AEE1 /* SMB */,
+				1681664290A7C2FF8ACCD759 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		60361F2E74B7F3F813A7CBD7 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				2716457D22540EBE0AE0EA51 /* Assets.xcassets */,
+				C91944EE74FA882F337D6092 /* Browser.swift */,
+				682F2FC4405706E347E4E058 /* DeviceCheck.swift */,
+				7CF61308B451CAC3E34A88BB /* Info.plist */,
+				13ED2FD2A173A92BDA5875F7 /* Locations.swift */,
+				EA51996782823777F0A804A1 /* Main.swift */,
+				85D5C8828A4529BF4A404DFD /* Model.swift */,
+				66AEB2DD430DF84ECDEDAE4D /* Sections.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		B689A581DFBC6C01FCA7AEE1 /* SMB */ = {
+			isa = PBXGroup;
+			children = (
+				DEF231F3EC8D46F5F62D12C5 /* lib */,
+			);
+			path = SMB;
+			sourceTree = "<group>";
+		};
+		C5E37E4405191E3AEADB4043 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				776D428702298C79B265C646 /* Inference.swift */,
+				754186472424546C29020916 /* Journal.swift */,
+				E11306CC46B26C5C74FB56B7 /* Network.swift */,
+				D1AD2067CD82CB7644B46663 /* Options.swift */,
+				CD2938441790D4EC70C54968 /* SMB.h */,
+				7BEB8AD7C01A5BAF158584D7 /* Storage.swift */,
+				25F50FB535958D647A2EE455 /* Worker.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		DEF231F3EC8D46F5F62D12C5 /* lib */ = {
+			isa = PBXGroup;
+			children = (
+				C4C71D2076BECC78F65E15E6 /* aes_apple.c */,
+				58FB7FA43140E326201F18AC /* aes_reference.c */,
+				D305BCB9A0290109C7619600 /* aes-armv8.c */,
+				F1D8EFE3CF2E608B0A6E3013 /* aes.c */,
+				4376CA75C9A9FBEE9A58B419 /* aes128ccm.c */,
+				9E993F5FF356BE937811802B /* alloc.c */,
+				605E293A6407EFC942060C36 /* asn1-ber.c */,
+				53AACD424794CCAA3D6772DC /* compat.c */,
+				3722D8CBD25857E8283D8BFB /* errors.c */,
+				25A73B708A6467B4FC29B0AD /* hmac-md5.c */,
+				39555C03B306737EA8E08C21 /* hmac.c */,
+				BF4DB7E872C37BA008F48DE6 /* init.c */,
+				D7E87C92C1EA5F9C35D827B1 /* krb5-wrapper.c */,
+				C5A52FFB17C8386863BD624C /* libsmb2.c */,
+				584179B47FB294104BCBBA50 /* md4c.c */,
+				C60481F43C9344BC00A0347C /* md5.c */,
+				E9F926D643BE60F4FDE0AD96 /* ntlmssp.c */,
+				9CDF72BD2455DFAFF40A873D /* pdu.c */,
+				538D5033841CF59AACE9D2D0 /* quic.c */,
+				AD251E223059935286E89D41 /* sha1.c */,
+				0481BDF7D0592901AA619162 /* sha224-256.c */,
+				01D38AB14023CF56F754E857 /* sha384-512.c */,
+				1653515A29DF193B0B468108 /* smb2-cmd-cancel.c */,
+				D6D86A1E2CC4FF58E31332BF /* smb2-cmd-close.c */,
+				DD743E164151D952B3F420DC /* smb2-cmd-create.c */,
+				128F52ABB815DEC3A172575D /* smb2-cmd-echo.c */,
+				3AA02BEEDCC8E93455C98E90 /* smb2-cmd-error.c */,
+				DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */,
+				6B1419E7D907B7B461B2F455 /* smb2-cmd-ioctl.c */,
+				3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */,
+				7E2FA8147134529868E10C2D /* smb2-cmd-logoff.c */,
+				F09C47AA9CF76F1CDE59F371 /* smb2-cmd-negotiate.c */,
+				730B67DF90183C2B3586837F /* smb2-cmd-notify-change.c */,
+				88D5F80D5C5F06D4D38D0FF5 /* smb2-cmd-oplock-break.c */,
+				126FF9F52C10262C16193A92 /* smb2-cmd-query-directory.c */,
+				62B0251ECDBEC267F7B5A084 /* smb2-cmd-query-info.c */,
+				CB20767A79398C55E47922F7 /* smb2-cmd-read.c */,
+				50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */,
+				196930DF3BDC38486D5F952C /* smb2-cmd-set-info.c */,
+				30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */,
+				8F51AD9913573EFBA4B0B484 /* smb2-cmd-tree-disconnect.c */,
+				F23AD729BFD0376863F44B7C /* smb2-cmd-write.c */,
+				A83EF22A8AA352AF4B5EECBC /* smb2-data-file-info.c */,
+				58932F66CB3A41BB1E53D416 /* smb2-data-filesystem-info.c */,
+				B2B1957DA18AECD2315948E2 /* smb2-data-reparse-point.c */,
+				084EBE2C2CC21B1F1DC3BE69 /* smb2-data-security-descriptor.c */,
+				C99433DD0ED9E4971C2B12C6 /* smb2-share-enum.c */,
+				FB4AAB2FE4D1483690C429F5 /* smb2-signing.c */,
+				7E367350D33CE970751D9160 /* smb3-seal.c */,
+				2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */,
+				8DA65980F10A7557ADE3628A /* socket.c */,
+				6B7FD5B01F1D2932EA4A12A4 /* spnego-wrapper.c */,
+				359E0C75CEF3273592C5EA1C /* sync.c */,
+				98C046E142C25764F1502C61 /* timestamps.c */,
+				3F79884D30F57C9E7E15D98D /* unicode.c */,
+				972F4997D78F2EA50BDC3AAD /* usha.c */,
+			);
+			path = lib;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7BF6D992DACBC2E9DE3EC4A3 /* SMBTransport */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B2628D5398B52C3350AEE77B /* Build configuration list for PBXNativeTarget "SMBTransport" */;
+			buildPhases = (
+				DAA54B936423B862DE0CFD65 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SMBTransport;
+			packageProductDependencies = (
+			);
+			productName = SMBTransport;
+			productReference = 5C551396942A5762BBD84711 /* SMBTransport.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		FD3C63C50090A4EFECBA449F /* UpscaylWorker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0749CE8A07FE06104D3AFE4A /* Build configuration list for PBXNativeTarget "UpscaylWorker" */;
+			buildPhases = (
+				CDFCD9D1CA9513FE1EC14183 /* Sources */,
+				C275948F7B1DDF536179C5B2 /* Resources */,
+				F92F55C028E2B934A7E95384 /* Frameworks */,
+				2733E314597325A7BE1C6413 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				36ECFD9140BEA8B2E02AB87E /* PBXTargetDependency */,
+			);
+			name = UpscaylWorker;
+			packageProductDependencies = (
+			);
+			productName = UpscaylWorker;
+			productReference = DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E8A216441092A02CAEC0F3FA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					FD3C63C50090A4EFECBA449F = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 7FCACD885E62D089C00BDA24 /* Build configuration list for PBXProject "UpscaylWorker" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 56D0D4DD315BB7A59F1734F8;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1681664290A7C2FF8ACCD759 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7BF6D992DACBC2E9DE3EC4A3 /* SMBTransport */,
+				FD3C63C50090A4EFECBA449F /* UpscaylWorker */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C275948F7B1DDF536179C5B2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F8CC0CE521042D03081C40F /* Assets.xcassets in Resources */,
+				1EBBC68669684A4FDDCB4903 /* ThirdParty.txt in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CDFCD9D1CA9513FE1EC14183 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4768A11F9C3C9B4882D41EA3 /* Browser.swift in Sources */,
+				FAF73E6239164665150ED3F5 /* DeviceCheck.swift in Sources */,
+				CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */,
+				C4D6D90D3DBB33F4810819D5 /* Journal.swift in Sources */,
+				01AEE2BC31ADA115379296C1 /* Locations.swift in Sources */,
+				B063BC6FD803E4D97E8A1A7D /* Main.swift in Sources */,
+				8D64C227387B859D62A90099 /* Model.swift in Sources */,
+				DA3C3905E6FD831FD8C64031 /* Network.swift in Sources */,
+				5E76455C24539FCE13DA2536 /* Options.swift in Sources */,
+				1A48F303A33D611EB97AD32A /* Sections.swift in Sources */,
+				1B6322877B4E3A7FEB3E880E /* Storage.swift in Sources */,
+				F384D595B538F70144FC14D7 /* Worker.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DAA54B936423B862DE0CFD65 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6961D9E28A749EBBF7DDA995 /* aes-armv8.c in Sources */,
+				C51E1F7DDEEB9D36CB84CD9B /* aes.c in Sources */,
+				9F9C09496A318335DB95129E /* aes128ccm.c in Sources */,
+				6F7507815A5244090EB0610B /* aes_apple.c in Sources */,
+				B473DFA0ADA845622A7178A8 /* aes_reference.c in Sources */,
+				C2FCE1137C31E65E17EA3E71 /* alloc.c in Sources */,
+				2E4BE5D5F38095E1C874EFE7 /* asn1-ber.c in Sources */,
+				C81A89ACB52FD2BC07F18162 /* compat.c in Sources */,
+				7C963F29B6E594FAB4E7629F /* errors.c in Sources */,
+				293221FFDD644044C5C3C0E6 /* hmac-md5.c in Sources */,
+				AE6033F70DB3740427031B2F /* hmac.c in Sources */,
+				2456742CB0F9D7799F89D513 /* init.c in Sources */,
+				D728E868090E421A8160B72B /* krb5-wrapper.c in Sources */,
+				CC0A31F9E5AF5CEE2D18D7FD /* libsmb2.c in Sources */,
+				40761054EF767C7AE88E3DB8 /* md4c.c in Sources */,
+				1B7350692F775D851FE74E84 /* md5.c in Sources */,
+				4BAD3317D2E0D7ECF4108094 /* ntlmssp.c in Sources */,
+				6E057B249100651B702A1C1A /* pdu.c in Sources */,
+				1B446ECD9DD1E65DB4EB67C0 /* quic.c in Sources */,
+				9DE1ECF82E1694A4CFF3E996 /* sha1.c in Sources */,
+				07735A11C601862B34F4A3CC /* sha224-256.c in Sources */,
+				26E008F34C8D20AC587E5BEB /* sha384-512.c in Sources */,
+				A4FD30A219681FE2373A57C2 /* smb2-cmd-cancel.c in Sources */,
+				6CDF6D26838E099C711FD5C1 /* smb2-cmd-close.c in Sources */,
+				CAEC714B37B144539DCE2F54 /* smb2-cmd-create.c in Sources */,
+				CCD59FBCEE14C592DB03ADF9 /* smb2-cmd-echo.c in Sources */,
+				18C221BE8B462B43F6C06A7C /* smb2-cmd-error.c in Sources */,
+				4B8F961ACF78F17670C6A011 /* smb2-cmd-flush.c in Sources */,
+				8E9AA4C385EBB040A089A5F5 /* smb2-cmd-ioctl.c in Sources */,
+				04638A2CAECCDF4E9724575A /* smb2-cmd-lock.c in Sources */,
+				3667CDE8BCEDC6EEBE6A14DB /* smb2-cmd-logoff.c in Sources */,
+				3469755EB9ABE82F29701754 /* smb2-cmd-negotiate.c in Sources */,
+				92BC830C6A16D3B028B8A502 /* smb2-cmd-notify-change.c in Sources */,
+				0F4544717838BBB2ABA1C65B /* smb2-cmd-oplock-break.c in Sources */,
+				A60E8FF782FE2BDD2F9EF82A /* smb2-cmd-query-directory.c in Sources */,
+				11AB1DAB20DD420BF42D0708 /* smb2-cmd-query-info.c in Sources */,
+				F3CC883CE10994D931E87DF8 /* smb2-cmd-read.c in Sources */,
+				567A32FF391A4CDA1C37535D /* smb2-cmd-session-setup.c in Sources */,
+				FB9823A56E6585BC685FEE57 /* smb2-cmd-set-info.c in Sources */,
+				7214857D431FAAE237FA5EDE /* smb2-cmd-tree-connect.c in Sources */,
+				194CD363398895832B8E3E93 /* smb2-cmd-tree-disconnect.c in Sources */,
+				B96591279FAF4F656A8C8086 /* smb2-cmd-write.c in Sources */,
+				2C04D691860B9339BBBEC9BF /* smb2-data-file-info.c in Sources */,
+				B8DE00FDDA1B23AD0AE32D98 /* smb2-data-filesystem-info.c in Sources */,
+				CBCCE1E8CE5325C21BB98A5C /* smb2-data-reparse-point.c in Sources */,
+				6D288E68FA158651F77B6516 /* smb2-data-security-descriptor.c in Sources */,
+				9D3260C63572775C4F5EF4D0 /* smb2-share-enum.c in Sources */,
+				8C27B7FE652A96D6C1AE122A /* smb2-signing.c in Sources */,
+				35943A55C9955651654DE5E7 /* smb3-seal.c in Sources */,
+				88666830337523C28F3F6B05 /* smbdirect.c in Sources */,
+				C8C049D411B9C1A0BA1A0748 /* socket.c in Sources */,
+				0D97EEBD162FEF2F390345FB /* spnego-wrapper.c in Sources */,
+				051C506273043C181B64D3BC /* sync.c in Sources */,
+				374DC53739067D5239D651BB /* timestamps.c in Sources */,
+				E86679A089BF9E2AE545EAB7 /* unicode.c in Sources */,
+				60D257C206851E1815DE465F /* usha.c in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		36ECFD9140BEA8B2E02AB87E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7BF6D992DACBC2E9DE3EC4A3 /* SMBTransport */;
+			targetProxy = D60E6DD00B73EE4143720BEE /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1496F8F9E2B8E5727F5CD9F1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		249EEFE12876E2E7C45C9ABC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = NO;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited) HAVE_CONFIG_H=1 _U_=";
+				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/SMB/include $(SRCROOT)/SMB/include/apple $(SRCROOT)/SMB/include/smb2 $(SRCROOT)/SMB/lib";
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.SMBTransport;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+		2CA3CE8708AFCFB26823741F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/SMB/include";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.mobile;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = Core/SMB.h;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		54408968096C4B8E5CBE29F0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "";
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = NO;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				GCC_PREPROCESSOR_DEFINITIONS = "$(inherited) HAVE_CONFIG_H=1 _U_=";
+				GCC_SYMBOLS_PRIVATE_EXTERN = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/SMB/include $(SRCROOT)/SMB/include/apple $(SRCROOT)/SMB/include/smb2 $(SRCROOT)/SMB/lib";
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.SMBTransport;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		59A38507A08FB564F5AFBFFA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/SMB/include";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.mobile;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = Core/SMB.h;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9BAE472FD91A10F04F7CC8CC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0749CE8A07FE06104D3AFE4A /* Build configuration list for PBXNativeTarget "UpscaylWorker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2CA3CE8708AFCFB26823741F /* Debug */,
+				59A38507A08FB564F5AFBFFA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7FCACD885E62D089C00BDA24 /* Build configuration list for PBXProject "UpscaylWorker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9BAE472FD91A10F04F7CC8CC /* Debug */,
+				1496F8F9E2B8E5727F5CD9F1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B2628D5398B52C3350AEE77B /* Build configuration list for PBXNativeTarget "SMBTransport" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				249EEFE12876E2E7C45C9ABC /* Debug */,
+				54408968096C4B8E5CBE29F0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E8A216441092A02CAEC0F3FA /* Project object */;
+}

@@ -1,0 +1,348 @@
+import Foundation
+
+// Fault-injecting Storage wrapper for testing interrupted transfers, network disconnects, and low disk.
+final class FaultyStorage: Storage, @unchecked Sendable {
+  let inner: Storage
+  var isDisposableTest: Bool { inner.isDisposableTest }
+  var distributed: Bool { inner.distributed }
+  var retryTransient: Bool { inner.retryTransient }
+
+  var failWriteFromFileAfter: Int?
+  var failMoveToPathPrefix: String?
+  var failMoveWithErrno: Int32 = EIO
+  var simulatedAvailableBytes: Int64?
+  private let lock = NSLock()
+  private var writeCount = 0
+
+  init(_ inner: Storage) {
+    self.inner = inner
+  }
+
+  func list(_ path: String) throws -> [Entry] { try inner.list(path) }
+  func info(_ path: String) throws -> Entry? { try inner.info(path) }
+  func mkdir(_ path: String) throws { try inner.mkdir(path) }
+  func remove(_ path: String, directory: Bool) throws { try inner.remove(path, directory: directory) }
+  func read(_ path: String, size: Int) throws -> Data { try inner.read(path, size: size) }
+  func write(_ path: String, data: Data) throws { try inner.write(path, data: data) }
+  func readToFile(_ path: String, size: Int, destination: URL) throws {
+    try inner.readToFile(path, size: size, destination: destination)
+  }
+
+  func writeFromFile(_ path: String, source: URL) throws {
+    let n = lock.withLock { () -> Int in
+      writeCount += 1
+      return writeCount
+    }
+    if let limit = failWriteFromFileAfter, n >= limit {
+      // Simulate partial write by writing only 8 bytes before failing
+      try? inner.write(path, data: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+      throw IOFailure(code: ECONNRESET, path: path)
+    }
+    try inner.writeFromFile(path, source: source)
+  }
+
+  func move(_ from: String, _ to: String, replace: Bool) throws {
+    if let prefix = failMoveToPathPrefix, to.contains(prefix) {
+      throw IOFailure(code: failMoveWithErrno, path: to)
+    }
+    try inner.move(from, to, replace: replace)
+  }
+
+  func availableBytes(_ path: String) -> Int64? {
+    simulatedAvailableBytes ?? inner.availableBytes(path)
+  }
+}
+
+let validSmallPNG = Data(
+  base64Encoded:
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)!
+
+func check(_ condition: Bool, _ message: String) throws {
+  if !condition { throw Failure("Assertion failed: \(message)") }
+}
+
+func makeTempDir(_ name: String) throws -> URL {
+  let url = FileManager.default.temporaryDirectory
+    .appendingPathComponent("aus-test-\(name)-\(UUID().uuidString)", isDirectory: true)
+  try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+  return url
+}
+
+func testMockGuardrail() async throws {
+  let tmp = try makeTempDir("guardrail")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let prodDisk = Disk(tmp, distributed: true, isDisposableTest: false)
+  try prodDisk.mkdir("input")
+  let worker = try Worker(
+    storage: prodDisk,
+    inputFolder: "input",
+    options: Options(),
+    control: Control(),
+    journalFolder: tmp.appendingPathComponent("journal"),
+    backend: MockInferenceBackend())
+  var failed = false
+  do {
+    try await worker.run()
+  } catch {
+    failed = true
+  }
+  try check(failed, "MockInferenceBackend must refuse to run on non-disposable storage")
+}
+
+func testBlobCreationAndUpscaylWorkflow() async throws {
+  let tmp = try makeTempDir("workflow")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let store = Disk(tmp, distributed: true, isDisposableTest: true)
+  try store.mkdir("ep01")
+  for i in 1...5 {
+    try store.write("ep01/frame_\(String(format: "%03d", i)).png", data: validSmallPNG)
+  }
+  var opts = Options()
+  opts.blobSize = 2
+  opts.scale = 2
+  let control = Control()
+  let worker = try Worker(
+    storage: store,
+    inputFolder: "ep01",
+    options: opts,
+    control: control,
+    journalFolder: tmp.appendingPathComponent("journal"),
+    backend: MockInferenceBackend(processingDuration: 0.005))
+  try await worker.run()
+
+  let outs = try store.list("ep01 upscayl").filter(\.isPNG)
+  let done = try store.list("ep01/done").filter(\.isPNG)
+  try check(outs.count == 5, "Expected 5 upscaled PNGs, got \(outs.count)")
+  try check(done.count == 5, "Expected 5 archived sources in done/, got \(done.count)")
+  let remainingBlobs = try store.list("ep01").filter { Worker.isBlobDirectory($0) }
+  try check(remainingBlobs.isEmpty, "Expected all blobs to be finalized and removed")
+  try check(control.snapshot.completed == 5, "Expected completed count 5")
+}
+
+func testTwoWorkersCompeting() async throws {
+  let tmp = try makeTempDir("race")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let store = Disk(tmp, distributed: true, isDisposableTest: true)
+  try store.mkdir("show")
+  for b in 1...4 {
+    let blob = String(format: "show/blob_%03d", b)
+    try store.mkdir(blob)
+    for f in 1...3 {
+      try store.write("\(blob)/img_\(b)_\(f).png", data: validSmallPNG)
+    }
+  }
+
+  let opts = Options()
+  let c1 = Control()
+  let c2 = Control()
+  let w1 = try Worker(
+    storage: store,
+    inputFolder: "show",
+    options: opts,
+    control: c1,
+    journalFolder: tmp.appendingPathComponent("j1"),
+    backend: MockInferenceBackend(processingDuration: 0.01))
+  let w2 = try Worker(
+    storage: store,
+    inputFolder: "show",
+    options: opts,
+    control: c2,
+    journalFolder: tmp.appendingPathComponent("j2"),
+    backend: MockInferenceBackend(processingDuration: 0.01))
+
+  try await withThrowingTaskGroup(of: Void.self) { group in
+    group.addTask { try await w1.run() }
+    group.addTask { try await w2.run() }
+    try await group.waitForAll()
+  }
+
+  let outs = try store.list("show upscayl").filter(\.isPNG)
+  let done = try store.list("show/done").filter(\.isPNG)
+  try check(outs.count == 12, "Expected 12 outputs total, got \(outs.count)")
+  try check(done.count == 12, "Expected 12 done sources total, got \(done.count)")
+  try check(
+    c1.snapshot.completed + c2.snapshot.completed == 12,
+    "Expected combined completed == 12, got \(c1.snapshot.completed) + \(c2.snapshot.completed)")
+}
+
+func testDuplicateAndExistingAndPartialPNGs() async throws {
+  let tmp = try makeTempDir("dups")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let store = Disk(tmp, distributed: true, isDisposableTest: true)
+
+  // 1. Duplicate case-insensitive filename across blobs
+  try store.mkdir("dup")
+  try store.mkdir("dup/blob_001")
+  try store.mkdir("dup/blob_002")
+  try store.write("dup/blob_001/Frame.png", data: validSmallPNG)
+  try store.write("dup/blob_002/frame.JPG", data: validSmallPNG)
+  let wDup = try Worker(
+    storage: store,
+    inputFolder: "dup",
+    options: Options(),
+    control: Control(),
+    journalFolder: tmp.appendingPathComponent("jdup"),
+    backend: MockInferenceBackend())
+  var caughtDup = false
+  do { try await wDup.run() } catch { caughtDup = true }
+  try check(caughtDup, "Expected duplicate case-insensitive filename error")
+
+  // 2. Partial/corrupt PNG detection
+  let badFile = tmp.appendingPathComponent("bad.png")
+  try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]).write(to: badFile)
+  var caughtCorrupt = false
+  do { try ImageValidator.validateLocalFile(badFile, requirePNG: true) } catch { caughtCorrupt = true }
+  try check(caughtCorrupt, "Expected truncated PNG to be rejected")
+
+  // 3. Existing output is preserved without overwriting
+  try store.mkdir("existing")
+  try store.mkdir("existing/blob_001")
+  try store.mkdir("existing upscayl")
+  try store.write("existing/blob_001/a.png", data: validSmallPNG)
+  try store.write("existing upscayl/a.png", data: validSmallPNG)
+  let wExist = try Worker(
+    storage: store,
+    inputFolder: "existing",
+    options: Options(),
+    control: Control(),
+    journalFolder: tmp.appendingPathComponent("jexist"),
+    backend: MockInferenceBackend())
+  try await wExist.run()
+  let existingOut = try store.read("existing upscayl/a.png", size: validSmallPNG.count)
+  try check(existingOut == validSmallPNG, "Existing output must be preserved untouched")
+  try check(try store.info("existing/done/a.png") != nil, "Source should be archived to done/")
+}
+
+func testInterruptedTransferAndRestartRecovery() async throws {
+  let tmp = try makeTempDir("recovery")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let disk = Disk(tmp, distributed: true, isDisposableTest: true)
+  try disk.mkdir("rec")
+  try disk.mkdir("rec/blob_001")
+  try disk.write("rec/blob_001/f1.png", data: validSmallPNG)
+  try disk.write("rec/blob_001/f2.png", data: validSmallPNG)
+
+  let faulty = FaultyStorage(disk)
+  faulty.failWriteFromFileAfter = 2 // Fail on 2nd frame upload with ECONNRESET
+
+  let journalDir = tmp.appendingPathComponent("jrec")
+  let w1 = try Worker(
+    storage: faulty,
+    inputFolder: "rec",
+    options: Options(),
+    control: Control(),
+    journalFolder: journalDir,
+    backend: MockInferenceBackend(processingDuration: 0.005))
+
+  var failed = false
+  do { try await w1.run() } catch { failed = true }
+  try check(failed, "Expected simulated upload disconnect on frame 2")
+
+  // Verify journal kept active claim and 1 completed frame
+  let j = try Journal.load(from: journalDir)
+  try check(j.claim != nil, "Journal must retain active claim after disconnect")
+  try check(j.completedCount == 1, "Journal must record 1 completed frame before disconnect")
+
+  // Restart with healthy storage; should reconcile and finish f2 without reprocessing f1
+  let w2 = try Worker(
+    storage: disk,
+    inputFolder: "rec",
+    options: Options(),
+    control: Control(),
+    journalFolder: journalDir,
+    backend: MockInferenceBackend(processingDuration: 0.005))
+  try await w2.run()
+
+  let outs = try disk.list("rec upscayl").filter(\.isPNG)
+  let done = try disk.list("rec/done").filter(\.isPNG)
+  try check(outs.count == 2 && done.count == 2, "Recovery should finish remaining frame")
+}
+
+func testSafeCancellationReleasesBlob() async throws {
+  let tmp = try makeTempDir("cancel")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let store = Disk(tmp, distributed: true, isDisposableTest: true)
+  try store.mkdir("can")
+  try store.mkdir("can/blob_001")
+  for i in 1...4 {
+    try store.write("can/blob_001/f\(i).png", data: validSmallPNG)
+  }
+
+  let control = Control()
+  let backend = MockInferenceBackend(processingDuration: 0.2)
+  let worker = try Worker(
+    storage: store,
+    inputFolder: "can",
+    options: Options(),
+    control: control,
+    journalFolder: tmp.appendingPathComponent("jcan"),
+    backend: backend)
+
+  let task = Task { try await worker.run() }
+  try await Task.sleep(nanoseconds: 50_000_000)
+  control.request = .stop
+  _ = try? await task.value
+
+  // Blob should be released back to blob_001
+  let blobs = try store.list("can").filter { Worker.isBlobDirectory($0) }
+  let workDirs = try store.list("can").filter { Worker.isWorkDirectory($0.name) }
+  try check(blobs.count == 1 && workDirs.isEmpty, "Cancelled stop must release blob_001 back")
+}
+
+func testSMB2Loopback() async throws {
+  var server = Server()
+  server.name = "Loopback"
+  server.host = "127.0.0.1"
+  server.port = 15445
+  server.share = "frames"
+  server.guest = true
+  server.sign = false
+
+  let net = Network(server, Credentials(), timeoutSeconds: 10, maxRetryAttempts: 1, isDisposableTest: true)
+  net.report = { print("NET:", $0) }
+  let shares = try net.shares()
+  try check(shares.contains { $0.caseInsensitiveCompare("frames") == .orderedSame }, "Expected 'frames' share from loopback server, got \(shares)")
+
+  try net.mkdir("smb_job")
+  try net.mkdir("smb_job/blob_001")
+  try net.write("smb_job/blob_001/空 01.png", data: validSmallPNG)
+  try net.write("smb_job/blob_001/frame 02.png", data: validSmallPNG)
+
+  let worker = try Worker(
+    storage: net,
+    inputFolder: "smb_job",
+    options: Options(),
+    control: Control(),
+    journalFolder: try makeTempDir("jsmb"),
+    backend: MockInferenceBackend(processingDuration: 0.005))
+  try await worker.run()
+
+  let outs = try net.list("smb_job upscayl").filter(\.isPNG)
+  let done = try net.list("smb_job/done").filter(\.isPNG)
+  try check(outs.count == 2, "SMB loopback expected 2 outputs, got \(outs.count)")
+  try check(done.count == 2, "SMB loopback expected 2 done files, got \(done.count)")
+}
+
+@main struct Runner {
+  static func main() async {
+    let args = CommandLine.arguments
+    do {
+      if args.contains("smb") {
+        try await testSMB2Loopback()
+        print("PASS SMB2 loopback tests")
+      } else {
+        try await testMockGuardrail()
+        try await testBlobCreationAndUpscaylWorkflow()
+        try await testTwoWorkersCompeting()
+        try await testDuplicateAndExistingAndPartialPNGs()
+        try await testInterruptedTransferAndRestartRecovery()
+        try await testSafeCancellationReleasesBlob()
+        print("PASS all core protocol, race, recovery, and cancellation tests")
+      }
+    } catch {
+      fputs("FAIL: \(error.localizedDescription)\n", stderr)
+      exit(1)
+    }
+  }
+}

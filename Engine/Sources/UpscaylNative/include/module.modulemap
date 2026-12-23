@@ -1,0 +1,4 @@
+module UpscaylNative {
+    header "UpscaylNative.h"
+    export *
+}
