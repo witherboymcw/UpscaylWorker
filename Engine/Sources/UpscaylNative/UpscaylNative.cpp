@@ -384,7 +384,7 @@ extern "C" UPNativeEngine *up_native_create(
         set_error(
             error_message,
             error_capacity,
-            "could not load digital-art-4x.param/bin (NCNN status " +
+            "could not load the selected model (NCNN status " +
                 std::to_string(load_status) + ")"
         );
         return nullptr;

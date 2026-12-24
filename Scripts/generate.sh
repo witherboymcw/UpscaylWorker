@@ -20,7 +20,7 @@ if "UpscaylEngine" not in base:
     Path(".build/project.generated.yml").parent.mkdir(parents=True, exist_ok=True)
     Path(".build/project.generated.yml").write_text(base)
 PY
-  xcodegen generate --spec .build/project.generated.yml --project .
+  xcodegen generate --spec .build/project.generated.yml --project . --project-root .
 else
-  xcodegen generate --spec project.yml --project .
+  xcodegen generate --spec project.yml --project . --project-root .
 fi

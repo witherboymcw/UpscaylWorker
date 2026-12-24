@@ -162,7 +162,17 @@ struct SettingsView: View {
         }
         .pickerStyle(.segmented)
 
-        LabeledContent("Model", value: o.modelName.wrappedValue)
+        Picker("Model", selection: o.modelName) {
+          ForEach(InferenceConfiguration.availableModels, id: \.self) { name in
+            Text(name.dropLast(3).replacingOccurrences(of: "-", with: " ").capitalized
+              .replacingOccurrences(of: "Ultrasharp", with: "UltraSharp")).tag(name)
+          }
+          if !InferenceConfiguration.availableModels.contains(o.modelName.wrappedValue) {
+            Text("Unavailable").tag(o.modelName.wrappedValue)
+          }
+        }
+        .pickerStyle(.menu)
+        .onChange(of: o.modelName.wrappedValue) { _ in model.save() }
 
         Picker("Tile size", selection: o.tileSize) {
           Text("Auto").tag(0)
@@ -190,7 +200,7 @@ struct SettingsView: View {
       } header: {
         Text("AI Upscaling")
       } footer: {
-        Text("Default model is digital-art-4x. Engine settings take effect when a job starts or resumes.")
+        Text("Digital Art is the default. Changes apply when a job starts or resumes.")
       }
 
       Section {

@@ -51,6 +51,7 @@
 		8D64C227387B859D62A90099 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D5C8828A4529BF4A404DFD /* Model.swift */; };
 		8E9AA4C385EBB040A089A5F5 /* smb2-cmd-ioctl.c in Sources */ = {isa = PBXBuildFile; fileRef = 6B1419E7D907B7B461B2F455 /* smb2-cmd-ioctl.c */; };
 		92BC830C6A16D3B028B8A502 /* smb2-cmd-notify-change.c in Sources */ = {isa = PBXBuildFile; fileRef = 730B67DF90183C2B3586837F /* smb2-cmd-notify-change.c */; };
+		9D0DDE796D20F3E2D3918607 /* UpscaylEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 85D135AC9C9BB02C9743A21A /* UpscaylEngine */; };
 		9D3260C63572775C4F5EF4D0 /* smb2-share-enum.c in Sources */ = {isa = PBXBuildFile; fileRef = C99433DD0ED9E4971C2B12C6 /* smb2-share-enum.c */; };
 		9DE1ECF82E1694A4CFF3E996 /* sha1.c in Sources */ = {isa = PBXBuildFile; fileRef = AD251E223059935286E89D41 /* sha1.c */; };
 		9F8CC0CE521042D03081C40F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2716457D22540EBE0AE0EA51 /* Assets.xcassets */; };
@@ -108,6 +109,7 @@
 /* Begin PBXFileReference section */
 		01D38AB14023CF56F754E857 /* sha384-512.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sha384-512.c"; sourceTree = "<group>"; };
 		0481BDF7D0592901AA619162 /* sha224-256.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "sha224-256.c"; sourceTree = "<group>"; };
+		07AC68386791692157A2AC5A /* Engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Engine; path = Engine; sourceTree = SOURCE_ROOT; };
 		084EBE2C2CC21B1F1DC3BE69 /* smb2-data-security-descriptor.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-data-security-descriptor.c"; sourceTree = "<group>"; };
 		126FF9F52C10262C16193A92 /* smb2-cmd-query-directory.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-query-directory.c"; sourceTree = "<group>"; };
 		128F52ABB815DEC3A172575D /* smb2-cmd-echo.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-echo.c"; sourceTree = "<group>"; };
@@ -188,6 +190,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				178AD67307EE0D1069ED9C02 /* SMBTransport.framework in Frameworks */,
+				9D0DDE796D20F3E2D3918607 /* UpscaylEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -209,6 +212,7 @@
 				2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */,
 				60361F2E74B7F3F813A7CBD7 /* App */,
 				C5E37E4405191E3AEADB4043 /* Core */,
+				6FC3D514FAF4982D8714ED9C /* Packages */,
 				B689A581DFBC6C01FCA7AEE1 /* SMB */,
 				1681664290A7C2FF8ACCD759 /* Products */,
 			);
@@ -227,6 +231,14 @@
 				66AEB2DD430DF84ECDEDAE4D /* Sections.swift */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		6FC3D514FAF4982D8714ED9C /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				07AC68386791692157A2AC5A /* Engine */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 		B689A581DFBC6C01FCA7AEE1 /* SMB */ = {
@@ -350,6 +362,7 @@
 			);
 			name = UpscaylWorker;
 			packageProductDependencies = (
+				85D135AC9C9BB02C9743A21A /* UpscaylEngine */,
 			);
 			productName = UpscaylWorker;
 			productReference = DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */;
@@ -378,6 +391,9 @@
 			);
 			mainGroup = 56D0D4DD315BB7A59F1734F8;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F0EEA4265900E5134B629EA9 /* XCLocalSwiftPackageReference "Engine" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1681664290A7C2FF8ACCD759 /* Products */;
 			projectDirPath = "";
@@ -751,6 +767,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F0EEA4265900E5134B629EA9 /* XCLocalSwiftPackageReference "Engine" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Engine;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		85D135AC9C9BB02C9743A21A /* UpscaylEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = UpscaylEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = E8A216441092A02CAEC0F3FA /* Project object */;
 }

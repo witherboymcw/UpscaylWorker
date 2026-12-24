@@ -55,7 +55,15 @@ final class Network: Storage, @unchecked Sendable {
     let result = smb2_connect_share(
       ctx, host + ":\(config.port)", config.share, config.guest ? "Guest" : auth.user)
     if result != 0 {
+      let status = UInt32(bitPattern: smb2_get_nterror(ctx))
       smb2_destroy_context(ctx)
+      let endpoint = "\(host):\(config.port)"
+      if status == 0xC000006D {  // STATUS_LOGON_FAILURE maps to ECONNREFUSED in libsmb2.
+        throw Failure("SMB login rejected by \(endpoint). Check the username, password and domain, or confirm guest access is enabled on the server.")
+      }
+      if result == -ECONNREFUSED && status == 0 {
+        throw IOFailure(code: ECONNREFUSED, path: "Network connection to \(endpoint)")
+      }
       throw IOFailure(code: result == -1 ? EIO : -result, path: "Connecting to \(config.name)")
     }
     return ctx

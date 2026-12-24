@@ -9,6 +9,7 @@ public enum UpscaleDevice: String, Sendable, Codable {
 }
 
 public struct UpscaleConfiguration: Sendable {
+    public let modelName: String
     public let scale: Int
     public let tileSize: Int
     public let device: UpscaleDevice
@@ -16,8 +17,10 @@ public struct UpscaleConfiguration: Sendable {
     public init(
         scale: Int = 2,
         tileSize: Int = 0,
-        device: UpscaleDevice = .automatic
+        device: UpscaleDevice = .automatic,
+        modelName: String = "digital-art-4x"
     ) {
+        self.modelName = modelName
         self.scale = scale
         self.tileSize = tileSize
         self.device = device
@@ -71,7 +74,12 @@ public enum UpscaleEngineError: LocalizedError, Sendable {
 }
 
 public actor UpscaleEngine {
-    private static let modelName = "digital-art-4x"
+    public static let availableModels: [String] = [
+        "digital-art-4x", "high-fidelity-4x", "remacri-4x", "ultramix-balanced-4x",
+        "ultrasharp-4x", "upscayl-lite-4x", "upscayl-standard-4x"
+    ].filter { name in
+        ["bin", "param"].allSatisfy { Bundle.module.url(forResource: name, withExtension: $0) != nil }
+    }
     private var configuration: UpscaleConfiguration?
     private var session: NativeSession?
     private var activeTask: Task<NativeOutput, Error>?
@@ -94,23 +102,28 @@ public actor UpscaleEngine {
             throw UpscaleEngineError.operationInProgress
         }
 
-        if self.configuration?.device == configuration.device, let session {
+        guard Self.availableModels.contains(configuration.modelName) else {
+            throw UpscaleEngineError.backend("Model unavailable: \(configuration.modelName)")
+        }
+        if self.configuration?.device == configuration.device,
+           self.configuration?.modelName == configuration.modelName,
+           self.configuration?.tileSize == configuration.tileSize, let session {
             self.configuration = configuration
-            return try session.info(modelName: Self.modelName)
+            return try session.info(modelName: configuration.modelName)
         }
 
         releaseSession()
         try Task.checkCancellation()
 
         guard let paramURL = Bundle.module.url(
-            forResource: Self.modelName,
+            forResource: configuration.modelName,
             withExtension: "param"
         ), let modelURL = Bundle.module.url(
-            forResource: Self.modelName,
+            forResource: configuration.modelName,
             withExtension: "bin"
         ) else {
             throw UpscaleEngineError.backend(
-                "The \(Self.modelName) NCNN model files are missing from the package resources."
+                "The \(configuration.modelName) NCNN model files are missing from the package resources."
             )
         }
 
@@ -129,7 +142,7 @@ public actor UpscaleEngine {
         self.session = newSession
         self.configuration = configuration
         cancellation.setSession(newSession)
-        return try newSession.info(modelName: Self.modelName)
+        return try newSession.info(modelName: configuration.modelName)
     }
 
     public func upscale(

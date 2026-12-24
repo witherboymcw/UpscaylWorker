@@ -233,7 +233,8 @@ func testInterruptedTransferAndRestartRecovery() async throws {
     options: Options(),
     control: Control(),
     journalFolder: journalDir,
-    backend: MockInferenceBackend(processingDuration: 0.005))
+    backend: MockInferenceBackend(processingDuration: 0.005),
+    syncRetryLimit: 1)
 
   var failed = false
   do { try await w1.run() } catch { failed = true }
@@ -257,6 +258,82 @@ func testInterruptedTransferAndRestartRecovery() async throws {
   let outs = try disk.list("rec upscayl").filter(\.isPNG)
   let done = try disk.list("rec/done").filter(\.isPNG)
   try check(outs.count == 2 && done.count == 2, "Recovery should finish remaining frame")
+}
+
+func testTemporaryDisconnectAndPrefetchRecovery() async throws {
+  final class TemporaryDisconnectStorage: Storage, @unchecked Sendable {
+    let inner: Storage
+    var isDisposableTest: Bool { inner.isDisposableTest }
+    var distributed: Bool { inner.distributed }
+    var retryTransient: Bool { inner.retryTransient }
+    private let lock = NSLock()
+    var disconnected = false
+
+    init(_ inner: Storage) { self.inner = inner }
+    private func checkConnected(_ path: String) throws {
+      if lock.withLock({ disconnected }) {
+        throw IOFailure(code: ECONNRESET, path: path)
+      }
+    }
+    func setDisconnected(_ value: Bool) { lock.withLock { disconnected = value } }
+    func list(_ path: String) throws -> [Entry] { try checkConnected(path); return try inner.list(path) }
+    func info(_ path: String) throws -> Entry? { try checkConnected(path); return try inner.info(path) }
+    func mkdir(_ path: String) throws { try checkConnected(path); try inner.mkdir(path) }
+    func move(_ from: String, _ to: String, replace: Bool) throws {
+      try checkConnected(to); try inner.move(from, to, replace: replace)
+    }
+    func remove(_ path: String, directory: Bool) throws {
+      try checkConnected(path); try inner.remove(path, directory: directory)
+    }
+    func read(_ path: String, size: Int) throws -> Data {
+      try checkConnected(path); return try inner.read(path, size: size)
+    }
+    func write(_ path: String, data: Data) throws {
+      try checkConnected(path); try inner.write(path, data: data)
+    }
+    func readToFile(_ path: String, size: Int, destination: URL) throws {
+      try checkConnected(path); try inner.readToFile(path, size: size, destination: destination)
+    }
+    func writeFromFile(_ path: String, source: URL) throws {
+      try checkConnected(path); try inner.writeFromFile(path, source: source)
+    }
+  }
+
+  let tmp = try makeTempDir("tempdisconnect")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let disk = Disk(tmp, distributed: true, isDisposableTest: true)
+  try disk.mkdir("show")
+  for b in 1...2 {
+    let blob = String(format: "show/blob_%03d", b)
+    try disk.mkdir(blob)
+    for f in 1...2 {
+      try disk.write("\(blob)/f_\(b)_\(f).png", data: validSmallPNG)
+    }
+  }
+
+  let flaky = TemporaryDisconnectStorage(disk)
+  let worker = try Worker(
+    storage: flaky,
+    inputFolder: "show",
+    options: Options(),
+    control: Control(),
+    journalFolder: tmp.appendingPathComponent("jtemp"),
+    backend: MockInferenceBackend(processingDuration: 0.05))
+
+  let disconnectTask = Task {
+    try await Task.sleep(nanoseconds: 120_000_000)
+    flaky.setDisconnected(true)
+    try await Task.sleep(nanoseconds: 1_500_000_000)
+    flaky.setDisconnected(false)
+  }
+
+  try await worker.run()
+  _ = try await disconnectTask.value
+
+  let outs = try disk.list("show upscayl").filter(\.isPNG)
+  let done = try disk.list("show/done").filter(\.isPNG)
+  try check(outs.count == 4, "Expected 4 outputs after temporary disconnect, got \(outs.count)")
+  try check(done.count == 4, "Expected 4 archived sources after temporary disconnect, got \(done.count)")
 }
 
 func testSafeCancellationReleasesBlob() async throws {
@@ -337,6 +414,7 @@ func testSMB2Loopback() async throws {
         try await testTwoWorkersCompeting()
         try await testDuplicateAndExistingAndPartialPNGs()
         try await testInterruptedTransferAndRestartRecovery()
+        try await testTemporaryDisconnectAndPrefetchRecovery()
         try await testSafeCancellationReleasesBlob()
         print("PASS all core protocol, race, recovery, and cancellation tests")
       }

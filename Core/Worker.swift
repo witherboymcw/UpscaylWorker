@@ -13,10 +13,12 @@ final class Worker: @unchecked Sendable {
   let journalFolder: URL
   let backend: InferenceBackend
   let adoptionWorkName: String?
+  let syncRetryLimit: Int?
   let report: @Sendable (String) -> Void
   let onClaimChange: @Sendable (String?) -> Void
 
   private var journal: Journal
+  private let journalLock = NSLock()
   private let tempRoot: URL
 
   init(
@@ -29,6 +31,7 @@ final class Worker: @unchecked Sendable {
     backend: InferenceBackend,
     adoptionWorkName: String? = nil,
     tempRoot: URL? = nil,
+    syncRetryLimit: Int? = nil,
     report: @escaping @Sendable (String) -> Void = { _ in },
     onClaimChange: @escaping @Sendable (String?) -> Void = { _ in }
   ) throws {
@@ -43,6 +46,7 @@ final class Worker: @unchecked Sendable {
     self.journalFolder = journalFolder
     self.backend = backend
     self.adoptionWorkName = adoptionWorkName
+    self.syncRetryLimit = syncRetryLimit
     self.tempRoot = (tempRoot ?? FileManager.default.temporaryDirectory)
       .appendingPathComponent("aus-worker-\(UUID().uuidString)", isDirectory: true)
     self.report = report
@@ -121,20 +125,14 @@ final class Worker: @unchecked Sendable {
     }
 
     // If a claim was resumed via journal or explicit adoption, finish it first.
+    var resumedClaim: (blobName: String, workName: String)?
     if let activeClaim = journal.claim, activeClaim.state == .claimed {
-      try await processClaimedWork(
-        blobName: activeClaim.blobName,
-        workName: activeClaim.workName,
-        blobNumber: 1,
-        blobTotal: 1,
-        pictureTotal: 0,
-        completedBefore: journal.completedCount)
-      if control.request != .none { return }
+      resumedClaim = (activeClaim.blobName, activeClaim.workName)
     }
 
     try recoverProcessed()
     let blobs = try await pendingBlobs()
-    if blobs.isEmpty {
+    if blobs.isEmpty && resumedClaim == nil {
       let rootEntries = try storage.list(inputFolder)
       let hasDoneOrWork = rootEntries.contains {
         ($0.kind == .directory && $0.name == "done") || ($0.kind == .directory && Self.isWorkDirectory($0.name))
@@ -147,7 +145,9 @@ final class Worker: @unchecked Sendable {
       throw Failure("No images or blobs found in \(inputFolder)")
     }
 
-    try checkNames(blobs: blobs)
+    if !blobs.isEmpty {
+      try checkNames(blobs: blobs)
+    }
 
     var blobFiles = [[Entry]]()
     for blob in blobs {
@@ -165,7 +165,7 @@ final class Worker: @unchecked Sendable {
     if !blobs.isEmpty && blobNumbers.allSatisfy({ $0 != nil }) {
       blobTotal = blobNumbers.compactMap { $0 }.max() ?? blobs.count
     } else {
-      blobTotal = blobs.count
+      blobTotal = max(blobs.count, resumedClaim == nil ? 0 : 1)
     }
 
     try storage.ensure(outputFolder)
@@ -178,69 +178,72 @@ final class Worker: @unchecked Sendable {
       $0.status = "Running"
     }
 
+    let queuedBlobs = blobs.enumerated().map { (index, blob) in
+      (blobName: blob.name, blobNumber: blobNumbers[index] ?? (index + 1), expectedCount: blobFiles[index].count)
+    }
+
+    let sync = SyncCoordinator(
+      worker: self,
+      resumedClaim: resumedClaim,
+      pendingBlobs: queuedBlobs,
+      syncRetryLimit: syncRetryLimit)
+    sync.start()
+
+    var currentJob: PreparedBlob?
     var sessionCompleted = 0
-    for (index, blob) in blobs.enumerated() {
-      if control.request != .none { break }
+    do {
+      while control.request == .none {
+        guard let job = try await sync.takeNextJob() else { break }
+        currentJob = job
 
-      let blobNumber = blobNumbers[index] ?? (index + 1)
-      let uuidHex = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-      let workName = "\(Self.workPrefix)\(uuidHex)-\(blob.name)"
-      let blobPath = join(inputFolder, blob.name)
-      let workPath = join(inputFolder, workName)
-
-      // Persist intent BEFORE atomic rename.
-      journal.claim = ActiveClaimRecord(
-        blobName: blob.name,
-        workName: workName,
-        state: .claiming,
-        stagingDir: nil,
-        updatedAt: Date())
-      try journal.save(to: journalFolder)
-
-      do {
-        try storage.move(blobPath, workPath, replace: false)
-      } catch let err as IOFailure where err.code == ENOENT {
-        // Another worker claimed this blob first.
-        journal.claim = nil
-        journal.skippedCount += blobFiles[index].count
-        try journal.save(to: journalFolder)
-        control.updateMetrics {
-          $0.skipped = journal.skippedCount
-          $0.remaining = max(0, $0.remaining - blobFiles[index].count)
+        journalLock.withLock {
+          journal.claim = ActiveClaimRecord(
+            blobName: job.blobName,
+            workName: job.workName,
+            state: .claimed,
+            stagingDir: nil,
+            updatedAt: Date())
+          try? journal.save(to: journalFolder)
         }
-        if options.verbose { report("Skipped \(blob.name) (claimed by another worker)") }
-        continue
-      }
+        onClaimChange(job.workName)
 
-      journal.claim?.state = .claimed
-      journal.claim?.updatedAt = Date()
-      try journal.save(to: journalFolder)
-      onClaimChange(workName)
-      if options.verbose { report("Claimed \(blob.name) as \(workName)") }
-
-      do {
-        let processedInBlob = try await processClaimedWork(
-          blobName: blob.name,
-          workName: workName,
-          blobNumber: blobNumber,
+        let processedInBlob = try await processPreparedBlob(
+          job,
+          sync: sync,
           blobTotal: blobTotal,
           pictureTotal: pictureTotal,
           completedBefore: sessionCompleted)
         sessionCompleted += processedInBlob
-      } catch {
-        // If stopped/cancelled, release unclaimed remaining frames back to blob_XXX when safe.
-        if error is CancellationError || control.request == .stop {
-          try? releaseClaimIfSafe(blobName: blob.name, workName: workName)
+        currentJob = nil
+
+        if control.request == .finishBlob || control.request == .finishFrame
+          || control.request == .stop || control.request == .pause
+        {
+          break
         }
-        throw error
       }
 
-      if control.request == .finishBlob || control.request == .finishFrame || control.request == .stop {
-        break
+      if control.request == .none {
+        try await sync.waitUntilSynced()
       }
-      if control.request == .pause {
-        break
+    } catch {
+      sync.stop()
+      await sync.waitForExit()
+      if let job = currentJob {
+        if let dir = job.localInputDir { try? FileManager.default.removeItem(at: dir) }
+        if error is CancellationError || control.request == .stop {
+          try? releaseClaimIfSafe(blobName: job.blobName, workName: job.workName)
+        }
       }
+      sync.cleanupUnstarted()
+      throw error
+    }
+
+    sync.stop()
+    await sync.waitForExit()
+
+    if control.request == .stop {
+      sync.cleanupUnstarted()
     }
 
     if control.request == .none {
@@ -598,30 +601,427 @@ final class Worker: @unchecked Sendable {
     }
   }
 
-  // MARK: - Claimed Blob Processing
+  // MARK: - Local Prefetching & Background NAS Sync
 
-  @discardableResult
-  private func processClaimedWork(
-    blobName: String,
-    workName: String,
-    blobNumber: Int,
-    blobTotal: Int,
-    pictureTotal: Int,
-    completedBefore: Int
-  ) async throws -> Int {
+  struct PreparedBlob {
+    let blobName: String
+    let workName: String
+    let blobNumber: Int
+    let totalFiles: Int
+    let recoveredCount: Int
+    let remainingFiles: [Entry]
+    let localInputDir: URL?
+  }
+
+  final class SyncItem {
+    let localOutput: URL
+    let sourceName: String
+    let outputName: String
+    let workName: String
+    let blobName: String
+    let inputSize: Int
+    let outputSize: Int
+    let elapsedSeconds: Double
+    var pushed = false
+    var archived = false
+
+    init(
+      localOutput: URL,
+      sourceName: String,
+      outputName: String,
+      workName: String,
+      blobName: String,
+      inputSize: Int,
+      outputSize: Int,
+      elapsedSeconds: Double
+    ) {
+      self.localOutput = localOutput
+      self.sourceName = sourceName
+      self.outputName = outputName
+      self.workName = workName
+      self.blobName = blobName
+      self.inputSize = inputSize
+      self.outputSize = outputSize
+      self.elapsedSeconds = elapsedSeconds
+    }
+  }
+
+  final class SyncCoordinator: @unchecked Sendable {
+    private unowned let worker: Worker
+    private let lock = NSLock()
+    private let wakeSemaphore = DispatchSemaphore(value: 0)
+    private var resumedClaim: (blobName: String, workName: String)?
+    private var pendingBlobs: [(blobName: String, blobNumber: Int, expectedCount: Int)]
+    private var pendingPushes = [SyncItem]()
+    private var activeWorkCounts = [String: (blobName: String, remaining: Int)]()
+    private var prefetchedJob: PreparedBlob?
+    private var inProgressClaim: (blobName: String, workName: String, blobNumber: Int)?
+    private var nasOnline = true
+    private var consecutiveFailures = 0
+    private let syncRetryLimit: Int?
+    private var fatalError: Error?
+    private var stopRequested = false
+    private var exited = false
+    private var thread: Thread?
+
+    init(
+      worker: Worker,
+      resumedClaim: (blobName: String, workName: String)?,
+      pendingBlobs: [(blobName: String, blobNumber: Int, expectedCount: Int)],
+      syncRetryLimit: Int?
+    ) {
+      self.worker = worker
+      self.resumedClaim = resumedClaim
+      self.pendingBlobs = pendingBlobs
+      self.syncRetryLimit = syncRetryLimit
+    }
+
+    func start() {
+      let t = Thread { [weak self] in
+        self?.runLoop()
+      }
+      t.name = "aus-nas-sync"
+      t.qualityOfService = .utility
+      self.thread = t
+      t.start()
+    }
+
+    func enqueueOutput(_ item: SyncItem) {
+      lock.withLock {
+        pendingPushes.append(item)
+      }
+      wakeSemaphore.signal()
+    }
+
+    func takeNextJob() async throws -> PreparedBlob? {
+      while true {
+        if worker.control.request == .pause || worker.control.request == .stop {
+          throw CancellationError()
+        }
+        let state: (job: PreparedBlob?, done: Bool, err: Error?) = lock.withLock {
+          if let err = fatalError { return (nil, true, err) }
+          if let job = prefetchedJob {
+            prefetchedJob = nil
+            return (job, false, nil)
+          }
+          let noMore = resumedClaim == nil && pendingBlobs.isEmpty && inProgressClaim == nil
+          return (nil, noMore, nil)
+        }
+        if let err = state.err { throw err }
+        if let job = state.job {
+          wakeSemaphore.signal()
+          return job
+        }
+        if state.done { return nil }
+        try await Task.sleep(nanoseconds: 50_000_000)
+      }
+    }
+
+    func waitUntilSynced() async throws {
+      while true {
+        if worker.control.request == .pause || worker.control.request == .stop {
+          throw CancellationError()
+        }
+        let state: (synced: Bool, err: Error?) = lock.withLock {
+          if let err = fatalError { return (true, err) }
+          return (pendingPushes.isEmpty && activeWorkCounts.isEmpty, nil)
+        }
+        if let err = state.err { throw err }
+        if state.synced { return }
+        try await Task.sleep(nanoseconds: 100_000_000)
+      }
+    }
+
+    func stop() {
+      lock.withLock { stopRequested = true }
+      wakeSemaphore.signal()
+    }
+
+    func waitForExit() async {
+      while !lock.withLock({ exited }) {
+        try? await Task.sleep(nanoseconds: 25_000_000)
+      }
+    }
+
+    func cleanupUnstarted() {
+      let (job, claimed) = lock.withLock { () -> (PreparedBlob?, (String, String, Int)?) in
+        let j = prefetchedJob
+        prefetchedJob = nil
+        let c = inProgressClaim
+        inProgressClaim = nil
+        return (j, c)
+      }
+      if let job {
+        if let dir = job.localInputDir { try? FileManager.default.removeItem(at: dir) }
+        try? worker.releaseClaimIfSafe(blobName: job.blobName, workName: job.workName)
+      }
+      if let claimed {
+        try? worker.releaseClaimIfSafe(blobName: claimed.0, workName: claimed.1)
+      }
+    }
+
+    private func setNASStatus(online: Bool, reason: Error? = nil) {
+      if online && !nasOnline {
+        nasOnline = true
+        consecutiveFailures = 0
+        worker.report("Source and target directories are back online.")
+      } else if !online {
+        consecutiveFailures += 1
+        if nasOnline {
+          nasOnline = false
+          let detail = reason?.localizedDescription ?? "unknown error"
+          worker.report("NAS unavailable (\(detail)); retrying every 1s.")
+        }
+      }
+    }
+
+    private func checkNAS() throws {
+      guard try worker.storage.info(worker.inputFolder)?.kind == .directory else {
+        throw IOFailure(code: ENOENT, path: worker.inputFolder)
+      }
+      try worker.storage.ensure(worker.outputFolder)
+      try worker.storage.ensure(worker.donePath)
+      setNASStatus(online: true)
+    }
+
+    private func pushAndArchive() throws {
+      while true {
+        let item: SyncItem? = lock.withLock {
+          pendingPushes.first { !$0.archived }
+        }
+        guard let item else { break }
+
+        let workPath = join(worker.inputFolder, item.workName)
+        let remoteSrcPath = join(workPath, item.sourceName)
+        let remoteOutPath = join(worker.outputFolder, item.outputName)
+        let remoteDonePath = join(worker.donePath, item.sourceName)
+
+        if !item.pushed {
+          let tmpName = ".aus-tmp-\(UUID().uuidString.prefix(8).lowercased())-\(item.outputName)"
+          let remoteStagePath = join(worker.outputFolder, tmpName)
+          do {
+            try worker.storage.writeFromFile(remoteStagePath, source: item.localOutput)
+            do {
+              try worker.storage.move(remoteStagePath, remoteOutPath, replace: false)
+            } catch let err as IOFailure where err.code == EEXIST {
+              try? worker.storage.remove(remoteStagePath, directory: false)
+              if let existing = try worker.storage.info(remoteOutPath), existing.kind == .file {
+                try ImageValidator.validateRemotePNG(worker.storage, path: remoteOutPath, entry: existing)
+                worker.report("Output already existed for \(item.outputName); preserved existing file.")
+              } else {
+                throw err
+              }
+            }
+          } catch {
+            try? worker.storage.remove(remoteStagePath, directory: false)
+            throw error
+          }
+
+          guard let published = try worker.storage.info(remoteOutPath),
+            published.kind == .file, published.size > 0
+          else {
+            throw Failure("Published output missing or empty: \(item.outputName)")
+          }
+          if worker.options.verifyTransfers {
+            try ImageValidator.validateRemotePNG(worker.storage, path: remoteOutPath, entry: published)
+          }
+          item.pushed = true
+          try? FileManager.default.removeItem(at: item.localOutput)
+        }
+
+        if !item.archived {
+          if try worker.storage.info(remoteSrcPath) != nil {
+            if try worker.storage.info(remoteDonePath) != nil {
+              throw Failure("Refusing to overwrite source image: \(remoteDonePath)")
+            }
+            try worker.storage.move(remoteSrcPath, remoteDonePath, replace: false)
+          }
+          item.archived = true
+        }
+
+        worker.journalLock.withLock {
+          worker.journal.frame = nil
+          worker.journal.completedCount += 1
+          worker.journal.totalElapsedSeconds += item.elapsedSeconds
+          try? worker.journal.save(to: worker.journalFolder)
+        }
+        worker.appendResult(
+          FrameResultRecord(
+            sourceName: item.sourceName,
+            outputName: item.outputName,
+            inputSize: item.inputSize,
+            outputSize: item.outputSize,
+            elapsedSeconds: item.elapsedSeconds,
+            completedAt: Date()))
+
+        lock.withLock {
+          pendingPushes.removeAll { $0 === item }
+          if var entry = activeWorkCounts[item.workName] {
+            entry.remaining = max(0, entry.remaining - 1)
+            activeWorkCounts[item.workName] = entry
+          }
+        }
+      }
+    }
+
+    private func cleanupFinishedFolders() throws {
+      while true {
+        let finished: [(workName: String, blobName: String)] = lock.withLock {
+          activeWorkCounts.compactMap { (workName, info) in
+            guard info.remaining == 0,
+              !pendingPushes.contains(where: { $0.workName == workName })
+            else { return nil }
+            return (workName, info.blobName)
+          }
+        }
+        if finished.isEmpty { break }
+
+        for (workName, blobName) in finished {
+          let workPath = join(worker.inputFolder, workName)
+          if try worker.storage.info(workPath) != nil {
+            try worker.finalizeEmptyWorkFolder(workPath: workPath, blobName: blobName)
+          }
+          worker.journalLock.withLock {
+            if worker.journal.claim?.workName == workName {
+              worker.journal.claim = nil
+              worker.journal.frame = nil
+              try? worker.journal.save(to: worker.journalFolder)
+              worker.onClaimChange(nil)
+            }
+          }
+          worker.report("Completed \(blobName)")
+          lock.withLock {
+            activeWorkCounts.removeValue(forKey: workName)
+          }
+        }
+      }
+    }
+
+    private func prefetchNext() throws {
+      enum Target {
+        case resumed(blobName: String, workName: String)
+        case claimed(blobName: String, workName: String, blobNumber: Int)
+        case newBlob(blobName: String, blobNumber: Int, expectedCount: Int)
+      }
+
+      let target: Target? = lock.withLock {
+        if stopRequested || prefetchedJob != nil { return nil }
+        if let c = inProgressClaim {
+          return .claimed(blobName: c.blobName, workName: c.workName, blobNumber: c.blobNumber)
+        }
+        if let r = resumedClaim {
+          resumedClaim = nil
+          return .resumed(blobName: r.blobName, workName: r.workName)
+        }
+        if !pendingBlobs.isEmpty {
+          let next = pendingBlobs.removeFirst()
+          return .newBlob(blobName: next.blobName, blobNumber: next.blobNumber, expectedCount: next.expectedCount)
+        }
+        return nil
+      }
+
+      guard let target else { return }
+
+      let blobName: String
+      let workName: String
+      let blobNumber: Int
+
+      switch target {
+      case .resumed(let b, let w):
+        blobName = b
+        workName = w
+        blobNumber = 1
+        lock.withLock { inProgressClaim = (blobName, workName, blobNumber) }
+
+      case .claimed(let b, let w, let n):
+        blobName = b
+        workName = w
+        blobNumber = n
+
+      case .newBlob(let b, let n, let expectedCount):
+        blobName = b
+        blobNumber = n
+        let uuidHex = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        workName = "\(Worker.workPrefix)\(uuidHex)-\(blobName)"
+        let blobPath = join(worker.inputFolder, blobName)
+        let workPath = join(worker.inputFolder, workName)
+        do {
+          try worker.storage.move(blobPath, workPath, replace: false)
+        } catch let err as IOFailure where err.code == ENOENT {
+          worker.journalLock.withLock {
+            worker.journal.skippedCount += expectedCount
+            try? worker.journal.save(to: worker.journalFolder)
+          }
+          worker.control.updateMetrics {
+            $0.skipped = worker.journalLock.withLock { worker.journal.skippedCount }
+            $0.remaining = max(0, $0.remaining - expectedCount)
+          }
+          if worker.options.verbose { worker.report("Skipped \(blobName) (claimed by another worker)") }
+          return
+        }
+        lock.withLock { inProgressClaim = (blobName, workName, blobNumber) }
+        if worker.options.verbose { worker.report("Claimed \(blobName) as \(workName)") }
+      }
+
+      let job = try worker.prepareBlob(blobName: blobName, workName: workName, blobNumber: blobNumber)
+      lock.withLock {
+        inProgressClaim = nil
+        prefetchedJob = job
+        activeWorkCounts[workName] = (blobName: blobName, remaining: job.remainingFiles.count)
+      }
+    }
+
+    private func runLoop() {
+      defer {
+        lock.withLock { exited = true }
+      }
+      while true {
+        let shouldExit = lock.withLock {
+          stopRequested && pendingPushes.isEmpty && activeWorkCounts.isEmpty
+        }
+        if shouldExit { return }
+
+        do {
+          try checkNAS()
+          try pushAndArchive()
+          try cleanupFinishedFolders()
+          try prefetchNext()
+        } catch let err as IOFailure where err.transient {
+          setNASStatus(online: false, reason: err)
+          if let limit = syncRetryLimit, consecutiveFailures >= limit {
+            lock.withLock { fatalError = err }
+            return
+          }
+        } catch {
+          lock.withLock { fatalError = error }
+          return
+        }
+
+        _ = wakeSemaphore.wait(timeout: .now() + 1.0)
+      }
+    }
+  }
+
+  private func prepareBlob(blobName: String, workName: String, blobNumber: Int) throws -> PreparedBlob {
     let workPath = join(inputFolder, workName)
     let entries = try storage.list(workPath)
     let files = Entry.sortedImages(entries)
 
     if files.isEmpty {
       try finalizeEmptyWorkFolder(workPath: workPath, blobName: blobName)
-      return 0
+      return PreparedBlob(
+        blobName: blobName,
+        workName: workName,
+        blobNumber: blobNumber,
+        totalFiles: 0,
+        recoveredCount: 0,
+        remainingFiles: [],
+        localInputDir: nil)
     }
 
     try storage.ensure(outputFolder)
     try storage.ensure(donePath)
 
-    // Check for outputs that already exist in out/
     var remainingFiles = [Entry]()
     var recoveredCount = 0
     for image in files {
@@ -641,177 +1041,118 @@ final class Worker: @unchecked Sendable {
       }
     }
 
-    let blobTotalCount = files.count
+    if remainingFiles.isEmpty {
+      return PreparedBlob(
+        blobName: blobName,
+        workName: workName,
+        blobNumber: blobNumber,
+        totalFiles: files.count,
+        recoveredCount: recoveredCount,
+        remainingFiles: [],
+        localInputDir: nil)
+    }
+
+    let localInputDir = tempRoot.appendingPathComponent(
+      "in-\(blobName)-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
+    try FileManager.default.createDirectory(at: localInputDir, withIntermediateDirectories: true)
+    do {
+      for image in remainingFiles {
+        let localFile = localInputDir.appendingPathComponent(image.name)
+        try storage.readToFile(join(workPath, image.name), size: image.size, destination: localFile)
+        try ImageValidator.validateLocalFile(localFile, requirePNG: image.isPNG)
+      }
+    } catch {
+      try? FileManager.default.removeItem(at: localInputDir)
+      throw error
+    }
+
+    return PreparedBlob(
+      blobName: blobName,
+      workName: workName,
+      blobNumber: blobNumber,
+      totalFiles: files.count,
+      recoveredCount: recoveredCount,
+      remainingFiles: remainingFiles,
+      localInputDir: localInputDir)
+  }
+
+  private func processPreparedBlob(
+    _ job: PreparedBlob,
+    sync: SyncCoordinator,
+    blobTotal: Int,
+    pictureTotal: Int,
+    completedBefore: Int
+  ) async throws -> Int {
+    defer {
+      if let dir = job.localInputDir {
+        try? FileManager.default.removeItem(at: dir)
+      }
+    }
+
     control.updateMetrics {
-      $0.blobNumber = blobNumber
-      $0.blobTotal = max(blobTotal, blobNumber)
-      $0.currentBlobName = blobName
-      $0.blobCompleted = recoveredCount
-      $0.blobFrameTotal = blobTotalCount
+      $0.blobNumber = job.blobNumber
+      $0.blobTotal = max(blobTotal, job.blobNumber)
+      $0.currentBlobName = job.blobName
+      $0.blobCompleted = job.recoveredCount
+      $0.blobFrameTotal = job.totalFiles
       $0.status = "Upscaling"
     }
 
-    if !remainingFiles.isEmpty {
-      let stageDirName = ".aus-\(UUID().uuidString.prefix(8).lowercased())"
-      let stageDirPath = join(outputFolder, stageDirName)
-      try storage.mkdir(stageDirPath)
-      journal.claim?.stagingDir = stageDirName
-      try journal.save(to: journalFolder)
-      defer {
-        try? storage.remove(stageDirPath, directory: true)
+    guard let localInputDir = job.localInputDir, !job.remainingFiles.isEmpty else {
+      return job.totalFiles
+    }
+
+    for (idx, image) in job.remainingFiles.enumerated() {
+      if control.request == .pause || control.request == .stop {
+        throw CancellationError()
       }
 
-      var prefetchTask: Task<URL, Error>?
-      defer { prefetchTask?.cancel() }
+      let outName = image.stem + ".png"
+      let localInput = localInputDir.appendingPathComponent(image.name)
+      let localOutput = tempRoot.appendingPathComponent("out-\(UUID().uuidString)-\(outName)")
 
-      for (idx, image) in remainingFiles.enumerated() {
-        if control.request == .pause || control.request == .stop {
-          prefetchTask?.cancel()
-          throw CancellationError()
-        }
+      control.updateMetrics {
+        $0.currentFilename = image.name
+        $0.frameProgress = 0
+      }
 
-        let outName = image.stem + ".png"
-        let remoteSrcPath = join(workPath, image.name)
-        let remoteStagePath = join(stageDirPath, outName)
-        let remoteOutPath = join(outputFolder, outName)
-        let remoteDonePath = join(donePath, image.name)
+      let frameStart = Date()
+      let result = try await backend.upscale(input: localInput, output: localOutput) {
+        [control] p in
+        control.updateMetrics { $0.frameProgress = max(0, min(1, p)) }
+      }
+      try ImageValidator.validateLocalFile(localOutput, requirePNG: true)
 
-        control.updateMetrics {
-          $0.currentFilename = image.name
-          $0.frameProgress = 0
-        }
+      let outAttrs = try FileManager.default.attributesOfItem(atPath: localOutput.path)
+      let outSize = (outAttrs[.size] as? NSNumber)?.intValue ?? 0
+      let frameElapsed = Date().timeIntervalSince(frameStart)
+      try? FileManager.default.removeItem(at: localInput)
 
-        let localInput: URL
-        if let pendingPrefetch = prefetchTask {
-          prefetchTask = nil
-          localInput = try await pendingPrefetch.value
-        } else {
-          let dlURL = tempRoot.appendingPathComponent("in-\(UUID().uuidString)-\(image.name)")
-          journal.frame = InFlightFrameRecord(
-            sourceName: image.name,
-            outputName: outName,
-            stagedRemotePath: remoteStagePath,
-            stage: .downloading,
-            outputSize: nil,
-            updatedAt: Date())
-          try journal.save(to: journalFolder)
-          try storage.readToFile(remoteSrcPath, size: image.size, destination: dlURL)
-          localInput = dlURL
-        }
-        defer { try? FileManager.default.removeItem(at: localInput) }
-        try ImageValidator.validateLocalFile(localInput, requirePNG: image.isPNG)
-
-        // Optionally prefetch the next compressed frame while inference runs
-        if options.prefetchOneFrame, idx + 1 < remainingFiles.count, control.request == .none {
-          let nextImage = remainingFiles[idx + 1]
-          let nextRemote = join(workPath, nextImage.name)
-          let nextLocal = tempRoot.appendingPathComponent("in-\(UUID().uuidString)-\(nextImage.name)")
-          let store = self.storage
-          prefetchTask = Task.detached(priority: .utility) {
-            try store.readToFile(nextRemote, size: nextImage.size, destination: nextLocal)
-            return nextLocal
-          }
-        }
-
-        let localOutput = tempRoot.appendingPathComponent("out-\(UUID().uuidString)-\(outName)")
-        defer { try? FileManager.default.removeItem(at: localOutput) }
-
-        journal.frame = InFlightFrameRecord(
+      sync.enqueueOutput(
+        SyncItem(
+          localOutput: localOutput,
           sourceName: image.name,
           outputName: outName,
-          stagedRemotePath: remoteStagePath,
-          stage: .upscaling,
-          outputSize: nil,
-          updatedAt: Date())
-        try journal.save(to: journalFolder)
+          workName: job.workName,
+          blobName: job.blobName,
+          inputSize: image.size,
+          outputSize: outSize,
+          elapsedSeconds: result.elapsedSeconds > 0 ? result.elapsedSeconds : frameElapsed))
 
-        let frameStart = Date()
-        let result = try await backend.upscale(input: localInput, output: localOutput) {
-          [control] p in
-          control.updateMetrics { $0.frameProgress = max(0, min(1, p)) }
-        }
-        try ImageValidator.validateLocalFile(localOutput, requirePNG: true)
+      control.updateMetrics {
+        $0.frameProgress = 1.0
+        $0.completed += 1
+        $0.blobCompleted += 1
+        $0.remaining = max(0, $0.remaining - 1)
+      }
 
-        let outAttrs = try FileManager.default.attributesOfItem(atPath: localOutput.path)
-        let outSize = (outAttrs[.size] as? NSNumber)?.intValue ?? 0
-
-        journal.frame?.stage = .uploading
-        journal.frame?.outputSize = outSize
-        journal.frame?.updatedAt = Date()
-        try journal.save(to: journalFolder)
-
-        try storage.writeFromFile(remoteStagePath, source: localOutput)
-        journal.frame?.stage = .uploaded
-        journal.frame?.updatedAt = Date()
-        try journal.save(to: journalFolder)
-
-        // Atomically publish without overwriting another worker's output
-        do {
-          try storage.move(remoteStagePath, remoteOutPath, replace: false)
-        } catch let err as IOFailure where err.code == EEXIST {
-          try? storage.remove(remoteStagePath, directory: false)
-          if let existing = try storage.info(remoteOutPath), existing.kind == .file {
-            try ImageValidator.validateRemotePNG(storage, path: remoteOutPath, entry: existing)
-            report("Output already existed for \(outName); preserved existing file.")
-          } else {
-            throw err
-          }
-        }
-
-        guard let published = try storage.info(remoteOutPath), published.kind == .file,
-          published.size > 0
-        else {
-          throw Failure("Published output missing or empty: \(outName)")
-        }
-        if options.verifyTransfers {
-          try ImageValidator.validateRemotePNG(storage, path: remoteOutPath, entry: published)
-        }
-
-        journal.frame?.stage = .published
-        journal.frame?.updatedAt = Date()
-        try journal.save(to: journalFolder)
-
-        if try storage.info(remoteDonePath) != nil {
-          throw Failure("Refusing to overwrite source image: \(remoteDonePath)")
-        }
-        try storage.move(remoteSrcPath, remoteDonePath, replace: false)
-
-        let frameElapsed = Date().timeIntervalSince(frameStart)
-        journal.frame = nil
-        journal.completedCount += 1
-        journal.totalElapsedSeconds += frameElapsed
-        try journal.save(to: journalFolder)
-        appendResult(
-          FrameResultRecord(
-            sourceName: image.name,
-            outputName: outName,
-            inputSize: image.size,
-            outputSize: published.size,
-            elapsedSeconds: result.elapsedSeconds > 0 ? result.elapsedSeconds : frameElapsed,
-            completedAt: Date()))
-
-        control.updateMetrics {
-          $0.frameProgress = 1.0
-          $0.completed = journal.completedCount
-          $0.blobCompleted += 1
-          $0.remaining = max(0, $0.remaining - 1)
-        }
-
-        if control.request == .finishFrame {
-          prefetchTask?.cancel()
-          try releaseClaimIfSafe(blobName: blobName, workName: workName)
-          return recoveredCount + idx + 1
-        }
+      if control.request == .finishFrame {
+        try releaseClaimIfSafe(blobName: job.blobName, workName: job.workName)
+        return job.recoveredCount + idx + 1
       }
     }
 
-    try finalizeEmptyWorkFolder(workPath: workPath, blobName: blobName)
-    journal.claim = nil
-    journal.frame = nil
-    try journal.save(to: journalFolder)
-    onClaimChange(nil)
-    report("Completed \(blobName) (\(files.count) images)")
-    return files.count
+    return job.totalFiles
   }
 
   private func finalizeEmptyWorkFolder(workPath: String, blobName: String) throws {

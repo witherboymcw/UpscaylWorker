@@ -66,3 +66,7 @@ __pycache__/
 !/Native/Cargo.lock
 !/Frameworks/Oxi.xcframework/
 !/Frameworks/Oxi.xcframework/**
+
+# Local model weights for device builds
+/Engine/Sources/UpscaylEngine/Resources/Models/*.bin
+/Engine/Sources/UpscaylEngine/Resources/Models/*.param

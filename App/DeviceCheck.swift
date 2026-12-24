@@ -1,5 +1,6 @@
 #if DEBUG
   import Foundation
+  import ImageIO
 
   enum DeviceCheck {
     static func run() async {
@@ -32,7 +33,7 @@
           let store = Disk(root, distributed: true, isDisposableTest: true)
           let samplePNG = Data(
             base64Encoded:
-              "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+              "iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAABbklEQVR4nBXOIaGGMBhG4RMBsQDISQJMEOGLgFgA5CQBJojwRUAsAHKSABNEoMF7/1vgPAdgQjMsaAVDG+zogBM5XOiGB73wIQiaAnPQEliDLLAF7YEj6Ax40BW4g57AG/SFXz8yRc2RJWqNWNQW2aOOyBnlkSvqjjxRb+SLPyFpSsxJS2JNssSWtCeOpDPhSVfiTnoSb9KX+L+eTLOxmFbDTJuxmw7jNLlxmW7jMb3GZz8ha8rMWUtmzbLMlrVnjqwz41lX5s56Mm/Wl39CYSqaC0vRWrCirbAXHYWzyAtX0V14it7CV35C1VSZq5bKWmWVrWqvHFVnxauuyl31VN6qr/4EZ3LNzuJaHXNtzu46nNPlzuW6ncf1Op//hKapMTctjbXJGlvT3jiazoY3XY276Wm8TV/7CZ2pa+4sXWvHurbO3nV0zi7vXF135+l6O1//CUPTYB5aBuuQDbahfXAMnQMfugb30DN4h77BH8V+DDCHWtVMAAAAAElFTkSuQmCC"
           )!
           for i in 1...6 {
             try store.write("anime_ep01/frame_\(String(format: "%03d", i)).png", data: samplePNG)
@@ -59,6 +60,34 @@
           }
           for out in outputs {
             try ImageValidator.validateRemotePNG(store, path: join("anime_ep01 upscayl", out.name), entry: out)
+          }
+          if CommandLine.arguments.contains("--verify-gpu") {
+            let input = tmp.appendingPathComponent("input.png")
+            try samplePNG.write(to: input)
+            let engine = RealInferenceBackend()
+            var results = [String]()
+            let models = InferenceConfiguration.availableModels
+            guard !models.isEmpty else { throw Failure("No models installed") }
+            for name in models {
+              for scale in [2, 4] {
+                options.modelName = name
+                options.scale = scale
+                options.tileSize = 64
+                options.device = .gpu
+                let info = try await engine.prepare(configuration: options.inferenceConfiguration)
+                guard info.modelName == name else { throw Failure("Incorrect model selected") }
+                let output = tmp.appendingPathComponent("gpu-\(name)-\(scale).png")
+                let result = try await engine.upscale(input: input, output: output) { _ in }
+                guard let source = CGImageSourceCreateWithURL(output as CFURL, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                      image.width == 16 * scale, image.height == 12 * scale else {
+                  throw Failure("Invalid GPU output at \(scale)x")
+                }
+                results.append("\(info.deviceName) \(info.modelName) \(image.width)x\(image.height) in \(result.elapsedSeconds)s")
+              }
+            }
+            await engine.shutdown()
+            return "PASS worker and GPU " + results.joined(separator: ", ")
           }
           return "PASS queue persistence, blob splitting (6 -> 2 blobs), mock upscaling, sibling output ('anime_ep01 upscayl'), done/ archival, and PNG validation"
         } catch {

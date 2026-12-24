@@ -8,7 +8,7 @@ This document describes how the SwiftUI application integrates with the `Upscayl
 - **Package / Product / Module**: `UpscaylEngine`
 - **Agreed Types & Actor**:
   - `UpscaleDevice` (`.automatic`, `.gpu`, `.cpu`)
-  - `UpscaleConfiguration(scale: Int, tileSize: Int, device: UpscaleDevice)`
+  - `UpscaleConfiguration(scale: Int, tileSize: Int, device: UpscaleDevice, modelName: String)`
     - `scale`: `2` or `4`
     - `tileSize`: `0` (Auto), `64`, `128`, `256`, or `512`
   - `UpscaleEngineInfo(deviceName: String, backend: String, modelName: String, supportsGPU: Bool, supportsCPU: Bool)`
@@ -28,4 +28,4 @@ This document describes how the SwiftUI application integrates with the `Upscayl
 2. **Thread & Memory Safety**: `Worker` runs one `upscale(...)` call at a time off the main actor. On iPhone 8 (2 GB RAM) and iPad mini 6 (4 GB RAM), prompt buffer release between frames is important.
 3. **Cancellation**: Calling `engine.cancel()` when the user pauses or stops must cause the active `upscale(...)` call to throw `CancellationError` promptly.
 4. **Device Capabilities**: `UpscaleEngineInfo.supportsGPU` and `supportsCPU` are surfaced in `Settings` so unsupported device options are disabled honestly.
-5. **Model**: The default model is `digital-art-4x`.
+5. **Model**: The default model is `digital-art-4x`. Settings → AI Upscaling → Model lists the bundled pairs in `UpscaleEngine.availableModels`. The worker reads the saved selection when a job starts or resumes.

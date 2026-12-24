@@ -31,7 +31,7 @@ struct Options: Codable, Equatable {
   }
 
   var inferenceConfiguration: InferenceConfiguration {
-    InferenceConfiguration(scale: scale, tileSize: tileSize, device: device)
+    InferenceConfiguration(scale: scale, tileSize: tileSize, device: device, modelName: modelName)
   }
 }
 

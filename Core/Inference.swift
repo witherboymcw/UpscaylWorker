@@ -20,11 +20,21 @@ enum InferenceDevice: String, Sendable, Codable, CaseIterable {
 }
 
 struct InferenceConfiguration: Sendable, Equatable {
+  static var availableModels: [String] {
+    #if canImport(UpscaylEngine)
+      UpscaleEngine.availableModels
+    #else
+      []
+    #endif
+  }
+
+  let modelName: String
   let scale: Int
   let tileSize: Int
   let device: InferenceDevice
 
-  init(scale: Int = 2, tileSize: Int = 0, device: InferenceDevice = .automatic) {
+  init(scale: Int = 2, tileSize: Int = 0, device: InferenceDevice = .automatic, modelName: String = "digital-art-4x") {
+    self.modelName = modelName
     self.scale = scale == 4 ? 4 : 2
     self.tileSize = tileSize
     self.device = device
@@ -74,7 +84,7 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
       let cfg = UpscaleConfiguration(
         scale: configuration.scale,
         tileSize: configuration.tileSize,
-        device: mappedDevice)
+        device: mappedDevice, modelName: configuration.modelName)
       let info = try await engine.prepare(configuration: cfg)
       return InferenceEngineInfo(
         deviceName: info.deviceName,
@@ -147,7 +157,7 @@ final class MockInferenceBackend: InferenceBackend, @unchecked Sendable {
     return InferenceEngineInfo(
       deviceName: "Mock Apple GPU (Disposable Test)",
       backend: "MockEngine (Test Only)",
-      modelName: "digital-art-4x",
+      modelName: configuration.modelName,
       supportsGPU: true,
       supportsCPU: true)
   }
