@@ -12,8 +12,6 @@ struct Options: Codable, Equatable {
   var device: InferenceDevice = .automatic
   var blobSize = 50
   var awake = true
-  var thermal = true
-  var critical = true
   var autoResume = true
   var power = false
   var prefetchOneFrame = true
@@ -54,6 +52,8 @@ struct Metrics: Sendable, Equatable {
   var remaining = 0
   var skipped = 0
   var failed = 0
+  var publishedPNGs = 0
+  var sourceTotal = 0
   var totalInScope = 0
   var blobCompleted = 0
   var blobFrameTotal = 0

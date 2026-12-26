@@ -163,10 +163,18 @@ final class Disk: Storage, @unchecked Sendable {
   }
 
   func list(_ path: String) throws -> [Entry] {
-    guard try info(path)?.kind == .directory else {
+    guard let entry = try info(path) else { throw IOFailure(code: ENOENT, path: path) }
+    guard entry.kind == .directory else {
       throw Failure("Folder unavailable. Reconnect or choose it again.")
     }
-    return try FileManager.default.contentsOfDirectory(atPath: url(path).path).compactMap {
+    let names: [String]
+    do {
+      names = try FileManager.default.contentsOfDirectory(atPath: url(path).path)
+    } catch CocoaError.fileReadNoSuchFile {
+      // A competing worker can claim a blob between the stat and the listing.
+      throw IOFailure(code: ENOENT, path: path)
+    }
+    return try names.compactMap {
       try info(join(path, $0))
     }
   }

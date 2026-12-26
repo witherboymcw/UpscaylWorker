@@ -189,10 +189,10 @@ struct Dashboard: View {
       }
 
       Section {
-        ProgressView(value: Double(m.completed), total: Double(max(m.totalInScope, m.completed, 1))) {
+        ProgressView(value: Double(min(m.publishedPNGs, m.sourceTotal)), total: Double(max(m.sourceTotal, 1))) {
           Text("Overall progress")
         } currentValueLabel: {
-          Text("\(m.completed) / \(max(m.totalInScope, m.completed))").monospacedDigit()
+          Text("\(m.publishedPNGs) / \(m.sourceTotal)").monospacedDigit()
         }
 
         if m.blobTotal > 0 {
@@ -207,14 +207,14 @@ struct Dashboard: View {
           }.tint(.teal)
         }
 
-        LabeledContent("Completed", value: "\(m.completed)")
-        LabeledContent("Remaining", value: "\(m.remaining)")
+        LabeledContent("Published PNGs", value: "\(m.publishedPNGs)")
+        LabeledContent("Remaining", value: "\(max(0, m.sourceTotal - m.publishedPNGs))")
         LabeledContent("Skipped (claimed elsewhere)", value: "\(m.skipped)")
         LabeledContent("Failed", value: "\(m.failed)")
       } header: {
         Text("Progress")
       } footer: {
-        Text("Overall scope covers frames discovered in unclaimed blobs plus the active claimed blob.")
+        Text("Published PNGs in the upscayl folder out of the original source images, including claimed and archived frames.")
       }
 
       Section("Performance") {

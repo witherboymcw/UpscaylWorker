@@ -135,6 +135,8 @@ final class Worker: @unchecked Sendable {
 
     try recoverProcessed()
     let blobs = try await pendingBlobs()
+    try initializeFolderProgress()
+    defer { refreshPublishedCount() }
     if blobs.isEmpty && resumedClaim == nil {
       let rootEntries = try storage.list(inputFolder)
       let hasDoneOrWork = rootEntries.contains {
@@ -427,6 +429,48 @@ final class Worker: @unchecked Sendable {
   }
 
   // MARK: - Recover Already Processed & Pending Blob Discovery
+
+  // A source moves from a blob to a claim and then to done. Freeze its scope
+  // once per job, including originals archived before this worker started.
+  private func initializeFolderProgress() throws {
+    if journal.sourceTotal == nil {
+      var keys = Set<Data>()
+      // Rescan renamed claims, reading done last so newly archived originals
+      // aren't lost. Filename bytes de-duplicate moves between directories.
+      for _ in 0..<3 {
+        let root = try storage.list(inputFolder)
+        var folders = root.filter {
+          Self.isBlobDirectory($0) || ($0.kind == .directory && Self.isWorkDirectory($0.name))
+        }.map(\.name)
+        if root.contains(where: { $0.name == "done" && $0.kind == .directory }) {
+          folders.append("done")
+        }
+        var moved = false
+        for folder in folders {
+          do {
+            for entry in try storage.list(join(inputFolder, folder)) where entry.isSupportedImage {
+              keys.insert(entry.id)
+            }
+          } catch let error as IOFailure where error.code == ENOENT {
+            moved = true
+          }
+        }
+        if !moved { break }
+      }
+      if !keys.isEmpty {
+        journal.sourceTotal = keys.count
+        try journal.save(to: journalFolder)
+      }
+    }
+    control.updateMetrics { $0.sourceTotal = journal.sourceTotal ?? 0 }
+    refreshPublishedCount()
+  }
+
+  private func refreshPublishedCount() {
+    guard let entries = try? storage.list(outputFolder) else { return }
+    let count = entries.filter(\.isPNG).count
+    control.updateMetrics { $0.publishedPNGs = count }
+  }
 
   private func recoverProcessed() throws {
     guard let outInfo = try storage.info(outputFolder), outInfo.kind == .directory else { return }
@@ -800,6 +844,7 @@ final class Worker: @unchecked Sendable {
         let remoteDonePath = join(worker.donePath, item.sourceName)
 
         if !item.pushed {
+          var alreadyPublished = false
           let tmpName = ".aus-tmp-\(UUID().uuidString.prefix(8).lowercased())-\(item.outputName)"
           let remoteStagePath = join(worker.outputFolder, tmpName)
           do {
@@ -810,6 +855,7 @@ final class Worker: @unchecked Sendable {
               try? worker.storage.remove(remoteStagePath, directory: false)
               if let existing = try worker.storage.info(remoteOutPath), existing.kind == .file {
                 try ImageValidator.validateRemotePNG(worker.storage, path: remoteOutPath, entry: existing)
+                alreadyPublished = true
                 worker.report("Output already existed for \(item.outputName); preserved existing file.")
               } else {
                 throw err
@@ -829,6 +875,11 @@ final class Worker: @unchecked Sendable {
             try ImageValidator.validateRemotePNG(worker.storage, path: remoteOutPath, entry: published)
           }
           item.pushed = true
+          if alreadyPublished {
+            worker.refreshPublishedCount()
+          } else {
+            worker.control.updateMetrics { $0.publishedPNGs += 1 }
+          }
           try? FileManager.default.removeItem(at: item.localOutput)
         }
 
@@ -975,6 +1026,7 @@ final class Worker: @unchecked Sendable {
     }
 
     private func runLoop() {
+      var nextScan = Date().addingTimeInterval(5)
       defer {
         lock.withLock { exited = true }
       }
@@ -984,6 +1036,10 @@ final class Worker: @unchecked Sendable {
         do {
           try checkNAS()
           try pushAndArchive()
+          if Date() >= nextScan {
+            worker.refreshPublishedCount()
+            nextScan = Date().addingTimeInterval(5)
+          }
           try cleanupFinishedFolders()
           try prefetchNext()
         } catch let err as IOFailure where err.transient {

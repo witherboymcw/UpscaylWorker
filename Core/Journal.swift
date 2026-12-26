@@ -43,6 +43,7 @@ struct InFlightFrameRecord: Codable, Equatable {
 struct Journal: Codable {
   var claim: ActiveClaimRecord?
   var frame: InFlightFrameRecord?
+  var sourceTotal: Int?
   var completedCount = 0
   var skippedCount = 0
   var failedCount = 0

@@ -37,13 +37,8 @@ import SwiftUI
   var running: Bool { current != nil }
 
   var resourceBlock: String? {
-    let s = ProcessInfo.processInfo.thermalState
-    let o = library.options
-    if (s == .critical && (o.critical || o.thermal)) || (s == .serious && o.thermal) {
-      return "Cooling down"
-    }
     let b = UIDevice.current.batteryState
-    if o.power && b != .charging && b != .full { return "Waiting for external power" }
+    if library.options.power && b != .charging && b != .full { return "Waiting for external power" }
     return nil
   }
 

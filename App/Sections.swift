@@ -235,12 +235,12 @@ struct SettingsView: View {
           value: o.networkTimeoutSeconds, in: 10...120, step: 5)
       }
 
-      Section("Power & Temperature") {
+      Section("Power") {
         Toggle("Keep screen awake while processing", isOn: o.awake)
-        Toggle("Pause at serious thermal pressure", isOn: o.thermal)
-        Toggle("Pause at critical thermal pressure", isOn: o.critical)
-        Toggle("Resume after cooling", isOn: o.autoResume)
         Toggle("Charging-only processing", isOn: o.power)
+        if model.library.options.power {
+          Toggle("Resume when power returns", isOn: o.autoResume)
+        }
       }
 
       Section("Temporary Storage") {

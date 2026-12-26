@@ -118,6 +118,15 @@ func testBlobCreationAndUpscaylWorkflow() async throws {
   let remainingBlobs = try store.list("ep01").filter { Worker.isBlobDirectory($0) }
   try check(remainingBlobs.isEmpty, "Expected all blobs to be finalized and removed")
   try check(control.snapshot.completed == 5, "Expected completed count 5")
+  try store.write("ep01 upscayl/.aus-tmp-hidden.png", data: validSmallPNG)
+  let existing = try Worker(
+    storage: store, inputFolder: "ep01", options: opts, control: Control(),
+    journalFolder: tmp.appendingPathComponent("another-journal"),
+    backend: MockInferenceBackend(processingDuration: 0.005))
+  try await existing.run()
+  let progress = existing.control.snapshot
+  try check(progress.completed == 0 && progress.publishedPNGs == 5 && progress.sourceTotal == 5,
+    "Count existing outputs and archived originals, excluding temporary uploads")
 }
 
 func testTwoWorkersCompeting() async throws {
@@ -156,6 +165,8 @@ func testTwoWorkersCompeting() async throws {
     group.addTask { try await w2.run() }
     try await group.waitForAll()
   }
+  try check(c1.snapshot.sourceTotal == 12 && c2.snapshot.sourceTotal == 12,
+    "Both workers should retain the full source total")
 
   let outs = try store.list("show upscayl").filter(\.isPNG)
   let done = try store.list("show/done").filter(\.isPNG)
@@ -254,6 +265,8 @@ func testInterruptedTransferAndRestartRecovery() async throws {
     journalFolder: journalDir,
     backend: MockInferenceBackend(processingDuration: 0.005))
   try await w2.run()
+  let progress = w2.control.snapshot
+  try check(progress.sourceTotal == 2 && progress.publishedPNGs == 2, "Folder progress after resume")
 
   let outs = try disk.list("rec upscayl").filter(\.isPNG)
   let done = try disk.list("rec/done").filter(\.isPNG)
