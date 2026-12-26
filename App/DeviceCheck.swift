@@ -19,11 +19,19 @@
           queue.jobs = [stopped, active, Job(location: source)]
           queue.clearTasks(stopped.id)
           guard queue.queued.count == 2 else { throw Failure("Single clear failed") }
+          let first = queue.queued[1]
+          let added = Job(location: Location(label: "Added during processing"))
+          queue.jobs.append(added)
+          queue.movePendingJobs(from: IndexSet(integer: 1), to: 0)
+          guard queue.queued.map(\.id) == [active.id, added.id, first.id],
+            queue.queued.first?.state == .active else {
+            throw Failure("Reordering pending folders disturbed the active job")
+          }
           queue.clearTasks()
           queue = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(queue))
           guard queue.queued.map(\.id) == [active.id] else { throw Failure("Active job cleared") }
           queue.restoreTask(stopped.id)
-          guard queue.queued.first?.id == stopped.id, queue.clearedTasks.count == 1 else {
+          guard queue.queued.first?.id == stopped.id, queue.clearedTasks.count == 2 else {
             throw Failure("Queue restore failed")
           }
 
@@ -53,6 +61,9 @@
             backend: backend)
           try await worker.run()
 
+          guard control.snapshot.sourceTotal == 6, control.snapshot.publishedPNGs == 6 else {
+            throw Failure("Expected six published PNGs across two blobs")
+          }
           let outputs = try store.list("anime_ep01 upscayl").filter(\.isPNG)
           let doneEntries = try store.list("anime_ep01/done")
           guard outputs.count == 6, doneEntries.count == 6 else {
