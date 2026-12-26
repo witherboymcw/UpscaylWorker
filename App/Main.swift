@@ -65,7 +65,16 @@ struct Root: View {
   }
 
   var body: some View {
-    if size == .regular {
+    if #available(iOS 18.0, *) {
+      TabView(selection: $model.section) {
+        ForEach(0..<sections.count, id: \.self) { n in
+          Tab(sections[n].0, systemImage: sections[n].1, value: n) {
+            NavigationStack { page(n) }
+          }
+        }
+      }
+      .tabViewStyle(.sidebarAdaptable)
+    } else if size == .regular {
       NavigationSplitView {
         List(
           selection: Binding<Int?>(
@@ -115,6 +124,16 @@ struct ChooseSourceButton: View {
   }
 }
 
+struct AddFoldersButton: View {
+  @EnvironmentObject private var model: Model
+
+  var body: some View {
+    Button { model.section = 1 } label: {
+      Label("Add folders to queue", systemImage: "folder.badge.plus")
+    }
+  }
+}
+
 struct Dashboard: View {
   @EnvironmentObject var model: Model
   @State private var stopping = false
@@ -160,6 +179,13 @@ struct Dashboard: View {
           Text("Choose a folder of images or blobs to start upscaling.").foregroundStyle(.secondary)
         }
         controls
+        if model.running {
+          let pending = model.library.queued.filter { $0.state == .pending }
+          if let next = pending.first {
+            LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
+          }
+          AddFoldersButton()
+        }
       }
 
       Section {

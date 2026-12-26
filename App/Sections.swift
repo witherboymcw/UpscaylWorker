@@ -14,6 +14,21 @@ struct QueueView: View {
       }
 
       let pending = model.library.queued.filter { $0.state == .pending }
+      if model.running || !pending.isEmpty {
+        Section {
+          if !model.running {
+            Button {
+              model.start()
+              model.section = 0
+            } label: {
+              Label("Start queue", systemImage: "play.fill")
+            }
+          }
+          AddFoldersButton()
+        } footer: {
+          Text("After each folder finishes successfully, the next pending folder starts automatically.")
+        }
+      }
       if !pending.isEmpty {
         Section("Pending (drag to reorder)") {
           ForEach(pending) { job in

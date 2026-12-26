@@ -401,6 +401,125 @@ func testSMB2Loopback() async throws {
   try check(done.count == 2, "SMB loopback expected 2 done files, got \(done.count)")
 }
 
+/// Wraps the mock backend and simulates iOS revoking GPU access mid-frame, the way it does
+/// when the app moves to the background.
+final class FrameRevokingBackend: InferenceBackend, @unchecked Sendable {
+  let isMock = true
+  let gate: FrameGate
+  private let inner = MockInferenceBackend(processingDuration: 0.01)
+  private let lock = NSLock()
+  private var attempts = 0
+  private var prepares = 0
+
+  init(gate: FrameGate) {
+    self.gate = gate
+  }
+
+  var prepareCount: Int { lock.withLock { prepares } }
+
+  func prepare(configuration: InferenceConfiguration) async throws -> InferenceEngineInfo {
+    lock.withLock { prepares += 1 }
+    return try await inner.prepare(configuration: configuration)
+  }
+
+  func upscale(
+    input: URL,
+    output: URL,
+    progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> InferenceResult {
+    let attempt = lock.withLock { () -> Int in
+      attempts += 1
+      return attempts
+    }
+    if gate.isClosed {
+      throw Failure("GPU access is revoked while the app is in the background")
+    }
+    if attempt == 2 {
+      gate.close()
+      throw Failure("GPU access was revoked while the app was in the background")
+    }
+    return try await inner.upscale(input: input, output: output, progress: progress)
+  }
+
+  nonisolated func cancel() {
+    inner.cancel()
+  }
+
+  func shutdown() async {
+    await inner.shutdown()
+  }
+}
+
+func testFrameGateHoldsAndReleases() async throws {
+  let gate = FrameGate()
+  try check(!gate.isClosed, "Gate must start open")
+  gate.close()
+  let closed = gate.closureGeneration
+  gate.close()
+  try check(gate.closureGeneration == closed, "Closing twice must count once")
+
+  let waiting = Task { () -> Bool in
+    await gate.waitUntilOpen()
+    return true
+  }
+  try await Task.sleep(nanoseconds: 20_000_000)
+  try check(!waiting.isCancelled, "Waiting work must stay suspended while the gate is closed")
+  gate.open()
+  let resumed = await waiting.value
+  try check(resumed, "Waiting work must resume when the gate opens")
+  try check(!gate.isClosed, "Gate must be open after release")
+
+  gate.close()
+  try check(gate.closureGeneration == closed + 1, "A later closure must count again")
+  gate.open()
+}
+
+func testFrameRetriesAfterBackgroundGPURevocation() async throws {
+  let tmp = try makeTempDir("gpurevoked")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let store = Disk(tmp, distributed: true, isDisposableTest: true)
+  try store.mkdir("gpu")
+  try store.mkdir("gpu/blob_001")
+  for i in 1...3 {
+    try store.write("gpu/blob_001/f\(i).png", data: validSmallPNG)
+  }
+
+  let gate = FrameGate()
+  let backend = FrameRevokingBackend(gate: gate)
+  let control = Control()
+  let worker = try Worker(
+    storage: store,
+    inputFolder: "gpu",
+    options: Options(),
+    control: control,
+    journalFolder: tmp.appendingPathComponent("jgpu"),
+    backend: backend,
+    frameGate: gate)
+
+  let run = Task { try await worker.run() }
+  var waited = 0
+  while !gate.isClosed && waited < 300 {
+    try await Task.sleep(nanoseconds: 10_000_000)
+    waited += 1
+  }
+  try check(gate.isClosed, "Expected the backend to revoke GPU access mid-frame")
+
+  let completedWhileClosed = control.snapshot.completed
+  try await Task.sleep(nanoseconds: 150_000_000)
+  try check(
+    control.snapshot.completed == completedWhileClosed,
+    "The worker must hold frame work while GPU access is revoked")
+  gate.open()
+  try await run.value
+
+  try check(control.snapshot.completed == 3, "Expected 3 completed frames, got \(control.snapshot.completed)")
+  let outs = try store.list("gpu upscayl").filter(\.isPNG)
+  try check(outs.count == 3, "Expected 3 published outputs after the retry, got \(outs.count)")
+  let done = try store.list("gpu/done").filter(\.isPNG)
+  try check(done.count == 3, "Expected 3 archived sources after the retry, got \(done.count)")
+  try check(backend.prepareCount >= 2, "The revoked backend must be rebuilt before the retry")
+}
+
 @main struct Runner {
   static func main() async {
     let args = CommandLine.arguments
@@ -416,6 +535,8 @@ func testSMB2Loopback() async throws {
         try await testInterruptedTransferAndRestartRecovery()
         try await testTemporaryDisconnectAndPrefetchRecovery()
         try await testSafeCancellationReleasesBlob()
+        try await testFrameGateHoldsAndReleases()
+        try await testFrameRetriesAfterBackgroundGPURevocation()
         print("PASS all core protocol, race, recovery, and cancellation tests")
       }
     } catch {

@@ -24,13 +24,10 @@ import SwiftUI
   private var dirty = false
   private var readOnly = false
   private var resumeAfterResource: UUID?
-  private var resumeAfterBackground: UUID?
   private var assertion = UIBackgroundTaskIdentifier.invalid
-  private var continued: BGTask?
-
-  private var identifier: String {
-    (Bundle.main.bundleIdentifier ?? "org.upscaylworker.mobile") + ".worker.queue"
-  }
+  private let continuation = ContinuedProcessing()
+  private let gate = FrameGate()
+  private var inBackground = false
 
   var job: Job? {
     library.queued.first { $0.id == (current ?? selected) }
@@ -81,24 +78,8 @@ import SwiftUI
       }
     }
 
-    if #available(iOS 26.0, *) {
-      let registered = BGTaskScheduler.shared.register(
-        forTaskWithIdentifier: identifier, using: .main
-      ) { [weak self] task in
-        Task { @MainActor in
-          guard let self, self.running else {
-            task.setTaskCompleted(success: false)
-            return
-          }
-          self.continued = task
-          task.expirationHandler = { [weak self] in
-            Task { @MainActor in self?.expire() }
-          }
-          self.progress()
-        }
-      }
-      if !registered { event("Continued processing unavailable") }
-    }
+    continuation.onChange = { [weak self] in self?.applyFrameGate() }
+    continuation.onEnd = { [weak self] end in self?.continuationEnded(end) }
     save()
   }
 
@@ -125,7 +106,6 @@ import SwiftUI
     library.clearTasks(id)
     let removed = Set(library.clearedTasks.map(\.id))
     if let pending = resumeAfterResource, removed.contains(pending) { resumeAfterResource = nil }
-    if let pending = resumeAfterBackground, removed.contains(pending) { resumeAfterBackground = nil }
     if !running, let previous, removed.contains(previous) {
       selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
@@ -155,6 +135,9 @@ import SwiftUI
   func movePendingJobs(from source: IndexSet, to destination: Int) {
     guard !readOnly else { return }
     library.movePendingJobs(from: source, to: destination)
+    if !running, resumeAfterResource == nil, job?.state == .pending {
+      selected = library.queued.first { $0.state == .pending }?.id
+    }
     save()
   }
 
@@ -187,17 +170,32 @@ import SwiftUI
       problem = "This claimed folder already has a job. Check Queue and Cleared Tasks."
       return
     }
-    let added = Job(location: place, adoption: adoption)
-    library.jobs.append(added)
-    library.recent.removeAll { $0.server?.id == place.server?.id && $0.source == place.source }
-    library.recent.insert(place, at: 0)
-    library.recent = Array(library.recent.prefix(12))
+    enqueueFolders([place], adoption: adoption)
+  }
+
+  func hasUnfinishedJob(_ place: Location) -> Bool {
+    library.jobs.contains {
+      $0.cleared != true && $0.state != .completed &&
+        $0.location.server?.id == place.server?.id &&
+        $0.location.bookmark == place.bookmark && $0.location.path == place.path
+    }
+  }
+
+  func enqueueFolders(_ places: [Location], adoption: String? = nil) {
+    guard !readOnly, !places.isEmpty else { return }
+    for place in places {
+      let added = Job(location: place, adoption: adoption)
+      library.jobs.append(added)
+      library.recent.removeAll { $0.server?.id == place.server?.id && $0.source == place.source }
+      library.recent.insert(place, at: 0)
+      library.recent = Array(library.recent.prefix(12))
+      event("Queued \(place.source)")
+    }
     if !running {
       selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
       elapsed = 0
     }
-    event("Queued \(place.source)")
     save()
     section = 0
   }
@@ -247,7 +245,6 @@ import SwiftUI
       return
     }
     resumeAfterResource = nil
-    resumeAfterBackground = nil
     pausedReason = nil
     current = job.id
     library.jobs[idx].state = .active
@@ -269,14 +266,8 @@ import SwiftUI
     event("Starting \(job.location.source)")
     save()
 
-    if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
-      let request = BGContinuedProcessingTaskRequest(
-        identifier: identifier, title: "Upscaling images", subtitle: job.location.source)
-      request.strategy = .fail
-      do { try BGTaskScheduler.shared.submit(request) } catch {
-        event("Continued processing not granted — \(error.localizedDescription)")
-      }
-    }
+    applyFrameGate()
+    submitContinuation()
 
     let report: @Sendable (String) -> Void = { [weak self] message in
       Task { @MainActor in self?.event(message) }
@@ -284,6 +275,7 @@ import SwiftUI
     let onClaimChange: @Sendable (String?) -> Void = { [weak self] workName in
       Task { @MainActor in self?.rememberClaim(job, workName) }
     }
+    let frameGate = gate
 
     Task {
       let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
@@ -305,6 +297,7 @@ import SwiftUI
             control: token,
             journalFolder: job.folder,
             backend: backend,
+            frameGate: frameGate,
             adoptionWorkName: job.adoption,
             report: report,
             onClaimChange: onClaimChange)
@@ -329,11 +322,7 @@ import SwiftUI
       UIApplication.shared.endBackgroundTask(assertion)
       assertion = .invalid
     }
-    continued?.setTaskCompleted(success: {
-      if case .success = result { return true }
-      return false
-    }())
-    continued = nil
+    continuation.finish()
 
     guard let idx = library.jobs.firstIndex(where: { $0.id == id }) else { return }
     library.jobs[idx].seconds = elapsed
@@ -404,6 +393,7 @@ import SwiftUI
       let (d, u) = control.drainTransferBytes()
       down = d
       up = u
+      reportContinuation()
       if let reason = resourceBlock, control.request == .none {
         pausedReason = reason
         resumeAfterResource = current
@@ -424,35 +414,111 @@ import SwiftUI
     }
   }
 
+  // MARK: - Scene Transitions
+
+  /// The scene left the foreground. Control Centre, Notification Centre and the app
+  /// switcher only make the scene inactive, which does not reach this path and never
+  /// interrupts processing.
   func background() {
     guard running else { return }
+    inBackground = true
     save()
-    if continued == nil && assertion == .invalid {
+    applyFrameGate()
+    if continuation.isActive { return }
+    if assertion == .invalid {
       assertion = UIApplication.shared.beginBackgroundTask(withName: "UpscaylWorker") {
         [weak self] in
-        Task { @MainActor in self?.expire() }
+        Task { @MainActor in self?.assertionExpired() }
       }
     }
   }
 
   func foreground() {
+    inBackground = false
     if assertion != .invalid {
       UIApplication.shared.endBackgroundTask(assertion)
       assertion = .invalid
     }
-    if let id = resumeAfterBackground, !running {
-      resumeAfterBackground = nil
-      pausedReason = nil
-      start(id)
+    applyFrameGate()
+    if running && !continuation.isActive {
+      submitContinuation()
     }
   }
 
-  func expire() {
+  private func assertionExpired() {
+    if assertion != .invalid {
+      UIApplication.shared.endBackgroundTask(assertion)
+      assertion = .invalid
+    }
+    guard running, inBackground else { return }
+    applyFrameGate()
+    event("Background time ended; the current frame continues when the app is in the foreground")
+  }
+
+  private func continuationEnded(_ end: ContinuedProcessing.End) {
     guard running else { return }
-    resumeAfterBackground = current
-    pausedReason = "Background time expired"
-    event("Background execution time expired; checkpointing")
-    stop(.pause)
+    switch end {
+    case .cancelled:
+      pausedReason = "Stopped from the system progress control"
+      event("Background task cancelled")
+      stop(.pause)
+    case .expired:
+      applyFrameGate()
+      if inBackground {
+        event("System ended the background task; holding the current frame")
+      } else {
+        event("System ended the background task; continuing in the foreground")
+        submitContinuation()
+      }
+    }
+  }
+
+  /// iOS revokes GPU access in the background. Hold frame work until the app is in the
+  /// foreground again unless a continuous background task keeps GPU access alive.
+  private func applyFrameGate() {
+    if inBackground && !continuation.isActive {
+      gate.close()
+    } else {
+      gate.open()
+    }
+  }
+
+  private func submitContinuation() {
+    guard running, ContinuedProcessing.supportsBackgroundGPU else { return }
+    if let failure = continuation.begin(
+      title: "Upscaling images",
+      subtitle: continuationSubtitle,
+      completedUnits: continuationUnitsCompleted,
+      totalUnits: continuationUnitsTotal)
+    {
+      event("Continued background processing unavailable — \(failure)")
+    }
+  }
+
+  private func reportContinuation() {
+    guard continuation.isActive else { return }
+    continuation.update(
+      completedUnits: continuationUnitsCompleted,
+      totalUnits: continuationUnitsTotal,
+      title: "Upscaling images",
+      subtitle: continuationSubtitle)
+  }
+
+  private var continuationSubtitle: String {
+    if !metrics.currentFilename.isEmpty { return metrics.currentFilename }
+    if metrics.blobTotal > 0 { return "Blob \(metrics.blobNumber) of \(metrics.blobTotal)" }
+    return job?.location.source ?? "Upscaling"
+  }
+
+  /// Progress is counted in thousandths of a frame so it advances inside a long frame.
+  private var continuationUnitsTotal: Int64 {
+    Int64(max(metrics.totalInScope, metrics.completed, 1)) * 1000
+  }
+
+  private var continuationUnitsCompleted: Int64 {
+    let frames = Int64(max(0, metrics.completed)) * 1000
+    let within = Int64(max(0, min(1, metrics.frameProgress)) * 1000)
+    return min(frames + within, continuationUnitsTotal)
   }
 
   func pressure() {
@@ -460,10 +526,6 @@ import SwiftUI
     if running && library.options.prefetchOneFrame {
       // Log pressure; Worker bounds buffers to 1 frame + 1 compressed prefetch.
     }
-  }
-
-  private func progress() {
-    // BGTask continued processing hook
   }
 
   func temporaryStorageBytes() -> Int {

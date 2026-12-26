@@ -12,6 +12,7 @@ final class Worker: @unchecked Sendable {
   let control: Control
   let journalFolder: URL
   let backend: InferenceBackend
+  let frameGate: FrameGate?
   let adoptionWorkName: String?
   let syncRetryLimit: Int?
   let report: @Sendable (String) -> Void
@@ -29,6 +30,7 @@ final class Worker: @unchecked Sendable {
     control: Control,
     journalFolder: URL,
     backend: InferenceBackend,
+    frameGate: FrameGate? = nil,
     adoptionWorkName: String? = nil,
     tempRoot: URL? = nil,
     syncRetryLimit: Int? = nil,
@@ -45,6 +47,7 @@ final class Worker: @unchecked Sendable {
     self.control = control
     self.journalFolder = journalFolder
     self.backend = backend
+    self.frameGate = frameGate
     self.adoptionWorkName = adoptionWorkName
     self.syncRetryLimit = syncRetryLimit
     self.tempRoot = (tempRoot ?? FileManager.default.temporaryDirectory)
@@ -890,7 +893,7 @@ final class Worker: @unchecked Sendable {
             }
           }
           worker.report("Completed \(blobName)")
-          lock.withLock {
+          _ = lock.withLock {
             activeWorkCounts.removeValue(forKey: workName)
           }
         }
@@ -976,10 +979,7 @@ final class Worker: @unchecked Sendable {
         lock.withLock { exited = true }
       }
       while true {
-        let shouldExit = lock.withLock {
-          stopRequested && pendingPushes.isEmpty && activeWorkCounts.isEmpty
-        }
-        if shouldExit { return }
+        if lock.withLock({ stopRequested }) { return }
 
         do {
           try checkNAS()
@@ -1117,10 +1117,12 @@ final class Worker: @unchecked Sendable {
       }
 
       let frameStart = Date()
-      let result = try await backend.upscale(input: localInput, output: localOutput) {
-        [control] p in
-        control.updateMetrics { $0.frameProgress = max(0, min(1, p)) }
-      }
+      let result = try await upscaleFrame(
+        input: localInput,
+        output: localOutput,
+        progress: { [control] p in
+          control.updateMetrics { $0.frameProgress = max(0, min(1, p)) }
+        })
       try ImageValidator.validateLocalFile(localOutput, requirePNG: true)
 
       let outAttrs = try FileManager.default.attributesOfItem(atPath: localOutput.path)
@@ -1153,6 +1155,43 @@ final class Worker: @unchecked Sendable {
     }
 
     return job.totalFiles
+  }
+
+  /// Runs one frame, holding and retrying it while the app has no GPU access.
+  ///
+  /// iOS revokes GPU access when the app moves to the background and refuses Metal command
+  /// buffers submitted afterwards, which loses the frame in flight. A closed gate keeps the
+  /// worker from starting another frame, and a frame refused for that reason rebuilds the
+  /// backend and retries once the app is in the foreground again instead of failing the job.
+  private func upscaleFrame(
+    input: URL,
+    output: URL,
+    progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> InferenceResult {
+    var needsRebuild = false
+    while true {
+      await frameGate?.waitUntilOpen()
+      if control.request == .pause || control.request == .stop {
+        throw CancellationError()
+      }
+      if needsRebuild {
+        await backend.shutdown()
+        _ = try await backend.prepare(configuration: options.inferenceConfiguration)
+        needsRebuild = false
+      }
+      let generation = frameGate?.closureGeneration ?? 0
+      do {
+        return try await backend.upscale(input: input, output: output, progress: progress)
+      } catch {
+        guard let gate = frameGate, !(error is CancellationError), !Task.isCancelled,
+          control.request == .none,
+          gate.isClosed || gate.closureGeneration != generation
+        else { throw error }
+        needsRebuild = true
+        try? FileManager.default.removeItem(at: output)
+        report("Frame \(input.lastPathComponent) lost GPU access; retrying when the app is active")
+      }
+    }
   }
 
   private func finalizeEmptyWorkFolder(workPath: String, blobName: String) throws {
