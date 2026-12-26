@@ -10,7 +10,7 @@ if [ ! -x "$server_bin" ]; then
   exit 0
 fi
 dir=$(mktemp -d)
-"$server_bin" -ip 127.0.0.1 -port 15445 -smb2support frames "$dir" >.build/loopback.log 2>&1 &
+"${server_bin%/*}/python" "$server_bin" -ip 127.0.0.1 -port 15445 -smb2support frames "$dir" >.build/loopback.log 2>&1 &
 pid=$!
 cleanup() {
   kill "$pid" 2>/dev/null || true

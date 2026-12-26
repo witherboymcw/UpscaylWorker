@@ -73,10 +73,12 @@ struct QueueView: View {
       }
     }
     .toolbar {
-      ToolbarItemGroup(placement: .navigationBarTrailing) {
+      ToolbarItemGroup(placement: .primaryAction) {
+#if os(iOS)
         if model.library.queued.filter({ $0.state == .pending }).count > 1 {
           EditButton()
         }
+#endif
         Button("Clear All") { confirmClear = true }
           .disabled(!model.library.queued.contains { $0.state != .active })
           .confirmationDialog(

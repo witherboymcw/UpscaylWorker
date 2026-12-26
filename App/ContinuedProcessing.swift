@@ -1,3 +1,4 @@
+#if os(iOS)
 import BackgroundTasks
 import UIKit
 
@@ -151,3 +152,4 @@ final class ContinuedProcessing {
     onChange?()
   }
 }
+#endif

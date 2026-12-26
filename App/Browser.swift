@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+#if os(iOS)
 private struct PickerController: UIViewControllerRepresentable {
   let receive: (URL) -> Void
   class Delegate: NSObject, UIDocumentPickerDelegate {
@@ -20,6 +21,7 @@ private struct PickerController: UIViewControllerRepresentable {
   }
   func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
 }
+#endif
 
 struct Locations: View {
   @EnvironmentObject var model: Model
@@ -112,6 +114,7 @@ struct Locations: View {
         }
       }
     }
+#if os(iOS)
     .sheet(isPresented: $picking) {
       PickerController { url in
         picking = false
@@ -119,6 +122,13 @@ struct Locations: View {
       }
     }
     .sheet(item: $editing) { server in Connection(server: server) }
+#else
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+      do { place = try Location.picked(result.get()) } catch { model.problem = error.localizedDescription }
+    }
+    .sheet(item: $editing) { server in Connection(server: server).frame(width: 480, height: 540) }
+
+#endif
     .navigationDestination(
       isPresented: Binding(get: { place != nil }, set: { if !$0 { place = nil } })
     ) {
@@ -145,7 +155,9 @@ struct Connection: View {
           HStack {
             Text("Port")
             TextField("445", value: $server.port, format: .number.grouping(.never))
+#if os(iOS)
               .keyboardType(.numberPad)
+#endif
               .multilineTextAlignment(.trailing)
           }
           TextField("Share", text: $server.share)
@@ -170,9 +182,13 @@ struct Connection: View {
         }.disabled(busy)
       }
       .autocorrectionDisabled()
+#if os(iOS)
       .textInputAutocapitalization(.never)
+#endif
       .navigationTitle("SMB connection")
+#if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
+#endif
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
@@ -464,7 +480,9 @@ private struct FolderSelection: View {
         }
       }
       .navigationTitle("Select folders")
+#if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
+#endif
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {

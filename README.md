@@ -1,6 +1,6 @@
 # UpscaylWorker
 
-A native iPhone and iPad distributed AI image upscaling worker for iOS/iPadOS 16 and later, designed to participate in the same SMB workload as macOS and Windows `animeupscayl.zsh` workers.
+A native distributed AI image upscaling worker for Apple Silicon Macs running macOS 13 or later and iPhones and iPads running iOS/iPadOS 16 or later, designed to participate in the same SMB workload as macOS and Windows `animeupscayl.zsh` workers.
 
 ## Architecture
 
@@ -17,11 +17,16 @@ A native iPhone and iPad distributed AI image upscaling worker for iOS/iPadOS 16
 - **Per-Frame Streaming**: Frames are downloaded one at a time into a temporary directory (with optional 1-frame compressed prefetch), upscaled, validated (PNG header + `IEND`), uploaded to a staging directory inside `<name> upscayl`, atomically published without overwriting existing outputs, and archived to `done/`.
 - **Crash Recovery**: `Application Support/UpscaylWorker/<jobID>/state.json` records claim intent before renames and tracks per-frame upload/publication/archival stages.
 
+## Run on Mac
+
+Open `UpscaylWorker.xcodeproj`, select **UpscaylWorker → My Mac** and run. Choose **Sign to Run Locally** for local development. Leave Device on **Automatic** to use the Apple GPU through NCNN, Vulkan and MoltenVK. The bundled engine has no CPU inference backend. Keep the window open or minimized during jobs for status and power checks.
+
 ## Build and Test
 
 ```sh
 chmod +x Scripts/*.sh
 Scripts/generate.sh
+Scripts/build.sh macosx
 Scripts/build.sh iphoneos
 Scripts/build.sh iphonesimulator
 Scripts/tests.sh

@@ -1,4 +1,14 @@
+#if os(iOS)
 import BackgroundTasks
+#else
+import IOKit.ps
+
+var externalPower: Bool {
+  guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return false }
+  return IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPSACPowerValue
+}
+
+#endif
 import Darwin
 import SwiftUI
 
@@ -24,8 +34,12 @@ import SwiftUI
   private var dirty = false
   private var readOnly = false
   private var resumeAfterResource: UUID?
+#if os(iOS)
   private var assertion = UIBackgroundTaskIdentifier.invalid
   private let continuation = ContinuedProcessing()
+#else
+  private var activity: NSObjectProtocol?
+#endif
   private let gate = FrameGate()
   private var inBackground = false
 
@@ -37,13 +51,19 @@ import SwiftUI
   var running: Bool { current != nil }
 
   var resourceBlock: String? {
+#if os(iOS)
     let b = UIDevice.current.batteryState
     if library.options.power && b != .charging && b != .full { return "Waiting for external power" }
+#else
+    if library.options.power && !externalPower { return "Waiting for external power" }
+#endif
     return nil
   }
 
   init() {
+#if os(iOS)
     UIDevice.current.isBatteryMonitoringEnabled = true
+#endif
     if FileManager.default.fileExists(atPath: Library.file.path) {
       do {
         library = try JSONDecoder().decode(Library.self, from: Data(contentsOf: Library.file))
@@ -73,8 +93,10 @@ import SwiftUI
       }
     }
 
+#if os(iOS)
     continuation.onChange = { [weak self] in self?.applyFrameGate() }
     continuation.onEnd = { [weak self] end in self?.continuationEnded(end) }
+#endif
     save()
   }
 
@@ -256,13 +278,22 @@ import SwiftUI
     started = previous
     let options = library.options
     let token = control
+#if os(iOS)
     idleBefore = UIApplication.shared.isIdleTimerDisabled
     if options.awake { UIApplication.shared.isIdleTimerDisabled = true }
+#else
+    activity = ProcessInfo.processInfo.beginActivity(
+      options: options.awake ? [.userInitiated, .idleDisplaySleepDisabled] : .userInitiatedAllowingIdleSystemSleep,
+      reason: "Upscaling images")
+
+#endif
     event("Starting \(job.location.source)")
     save()
 
+#if os(iOS)
     applyFrameGate()
     submitContinuation()
+#endif
 
     let report: @Sendable (String) -> Void = { [weak self] message in
       Task { @MainActor in self?.event(message) }
@@ -312,12 +343,18 @@ import SwiftUI
     metrics = snap
     current = nil
     pendingAction = ""
+#if os(iOS)
     UIApplication.shared.isIdleTimerDisabled = idleBefore
     if assertion != .invalid {
       UIApplication.shared.endBackgroundTask(assertion)
       assertion = .invalid
     }
     continuation.finish()
+#else
+    if let activity { ProcessInfo.processInfo.endActivity(activity) }
+    activity = nil
+
+#endif
 
     guard let idx = library.jobs.firstIndex(where: { $0.id == id }) else { return }
     library.jobs[idx].seconds = elapsed
@@ -388,7 +425,9 @@ import SwiftUI
       let (d, u) = control.drainTransferBytes()
       down = d
       up = u
+#if os(iOS)
       reportContinuation()
+#endif
       if let reason = resourceBlock, control.request == .none {
         pausedReason = reason
         resumeAfterResource = current
@@ -411,6 +450,7 @@ import SwiftUI
 
   // MARK: - Scene Transitions
 
+#if os(iOS)
   /// The scene left the foreground. Control Centre, Notification Centre and the app
   /// switcher only make the scene inactive, which does not reach this path and never
   /// interrupts processing.
@@ -515,6 +555,7 @@ import SwiftUI
     let within = Int64(max(0, min(1, metrics.frameProgress)) * 1000)
     return min(frames + within, continuationUnitsTotal)
   }
+#endif
 
   func pressure() {
     event("Memory warning received (\(bytes(memory)))")

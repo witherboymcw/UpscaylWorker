@@ -6,9 +6,17 @@ import SwiftUI
   @Environment(\.scenePhase) var phase
 
   var body: some Scene {
-    WindowGroup {
+    #if os(macOS)
+    Window("UpscaylWorker", id: "worker") { content }
+    #else
+    WindowGroup { content }
+    #endif
+  }
+
+  private var content: some View {
       Root()
         .environmentObject(model)
+#if os(iOS)
         .onChange(of: phase) { value in
           if value == .background { model.background() }
           if value == .active { model.foreground() }
@@ -17,6 +25,9 @@ import SwiftUI
           NotificationCenter.default.publisher(
             for: UIApplication.didReceiveMemoryWarningNotification)
         ) { _ in model.pressure() }
+#else
+        .frame(minWidth: 760, minHeight: 520)
+#endif
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
           model.tick()
         }
@@ -36,13 +47,17 @@ import SwiftUI
             }
           }
         #endif
-    }
   }
 }
 
 struct Root: View {
   @EnvironmentObject var model: Model
+#if os(iOS)
   @Environment(\.horizontalSizeClass) var size
+  private var useSidebar: Bool { size == .regular }
+#else
+  private let useSidebar = true
+#endif
 
   let sections = [
     ("Dashboard", "gauge.with.dots.needle.50percent"),
@@ -65,7 +80,7 @@ struct Root: View {
   }
 
   var body: some View {
-    if #available(iOS 18.0, *) {
+    if #available(iOS 18.0, macOS 15.0, *) {
       TabView(selection: $model.section) {
         ForEach(0..<sections.count, id: \.self) { n in
           Tab(sections[n].0, systemImage: sections[n].1, value: n) {
@@ -74,7 +89,7 @@ struct Root: View {
         }
       }
       .tabViewStyle(.sidebarAdaptable)
-    } else if size == .regular {
+    } else if useSidebar {
       NavigationSplitView {
         List(
           selection: Binding<Int?>(
@@ -150,11 +165,15 @@ struct Dashboard: View {
   }
 
   var battery: String {
+#if os(iOS)
     let device = UIDevice.current
     guard device.batteryLevel >= 0 else { return "Unavailable" }
     let state = device.batteryState
     return "\(Int(device.batteryLevel * 100))% · "
       + (state == .charging ? "Charging" : state == .full ? "Full" : "On battery")
+#else
+    return externalPower ? "External power" : "On battery"
+#endif
   }
 
   var body: some View {
@@ -246,7 +265,12 @@ struct Dashboard: View {
         LabeledContent("Thermal state", value: thermal)
         LabeledContent("Battery", value: battery)
       }
-    }.listStyle(.insetGrouped)
+    }
+#if os(iOS)
+    .listStyle(.insetGrouped)
+#else
+    .listStyle(.inset)
+#endif
   }
 
   @ViewBuilder var controls: some View {
