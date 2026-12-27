@@ -9,11 +9,13 @@ enum InferenceDevice: String, Sendable, Codable, CaseIterable {
   case automatic
   case gpu
   case cpu
+  case neuralEngine
 
   var displayName: String {
     switch self {
     case .automatic: return "Automatic"
     case .gpu: return "GPU"
+    case .neuralEngine: return "Neural Engine"
     case .cpu: return "CPU"
     }
   }
@@ -79,6 +81,7 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
       let mappedDevice: UpscaleDevice = switch configuration.device {
       case .automatic: .automatic
       case .gpu: .gpu
+      case .neuralEngine: throw Failure("Use Core ML for ANE inference")
       case .cpu: .cpu
       }
       let cfg = UpscaleConfiguration(

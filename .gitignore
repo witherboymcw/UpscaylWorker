@@ -70,3 +70,6 @@ __pycache__/
 # Local model weights for device builds
 /Engine/Sources/UpscaylEngine/Resources/Models/*.bin
 /Engine/Sources/UpscaylEngine/Resources/Models/*.param
+
+/Models/
+/real-esrgan-coreml/

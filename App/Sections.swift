@@ -6,17 +6,17 @@ struct QueueView: View {
 
   var body: some View {
     List {
-      if model.library.queued.isEmpty {
-        Section {
-          Text("Your queue is empty. Folders run sequentially.").foregroundStyle(.secondary)
-          ChooseSourceButton()
+      Section {
+        AddFoldersButton()
+        if model.library.queued.isEmpty {
+          Text("Your queue is empty.").foregroundStyle(.secondary)
         }
       }
 
       let pending = model.library.queued.filter { $0.state == .pending }
       if model.running || !pending.isEmpty {
         Section {
-          if !model.running {
+          if pending.contains(where: { model.canStart($0) }) {
             Button {
               model.start()
               model.section = 0
@@ -24,15 +24,18 @@ struct QueueView: View {
               Label("Start queue", systemImage: "play.fill")
             }
           }
-          AddFoldersButton()
         } footer: {
-          Text("After each folder finishes successfully, the next pending folder starts automatically.")
+          Text("Each worker starts its next job when its current folder finishes successfully.")
         }
       }
       if !pending.isEmpty {
         Section("Pending (drag to reorder)") {
           ForEach(pending) { job in
             jobRow(job)
+              .contextMenu {
+                Button("Start this worker") { model.start(job.id, together: false) }
+                  .disabled(!model.canStart(job))
+              }
           }
           .onMove { source, destination in
             model.movePendingJobs(from: source, to: destination)
@@ -46,9 +49,9 @@ struct QueueView: View {
           jobRow(job)
           if job.state != .completed && job.state != .active {
             Button(job.state == .failed ? "Retry" : "Resume") {
-              model.start(job.id)
+              model.start(job.id, together: false)
               model.section = 0
-            }.disabled(model.running)
+            }.disabled(!model.canStart(job))
           }
         }
       }
@@ -58,6 +61,7 @@ struct QueueView: View {
           NavigationLink {
             List(model.library.clearedTasks.reversed()) { job in
               VStack(alignment: .leading, spacing: 6) {
+                Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
                 Text(job.location.source).font(.headline)
                 Text("\(job.state.rawValue.capitalized) · \(job.count) upscaled")
                   .foregroundStyle(.secondary)
@@ -101,16 +105,20 @@ struct QueueView: View {
       Results(job: job)
     } label: {
       VStack(alignment: .leading, spacing: 5) {
+        Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
         Text(job.location.source).font(.headline)
         Text(
           job.location.title
-            + " · \(job.id == model.current ? model.metrics.completed : job.count) upscaled"
+            + " · \(model.slots.first(where: { $0.id == job.id })?.control.snapshot.completed ?? job.count) upscaled"
         ).foregroundStyle(.secondary)
-        if let adoption = job.adoption { Text("Recovery · " + adoption).font(.caption) }
+        if let adoption = job.adoption { Text("Recovery · " + Worker.claimLabel(adoption)).font(.caption) }
         if let issue = job.issue {
           Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
         }
       }
+      #if os(macOS)
+      .padding(.vertical, 6)
+      #endif
     }
     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
       if job.state != .active {
@@ -135,7 +143,7 @@ struct Results: View {
       if !claimFolder.isEmpty { LabeledContent("Active claim", value: claimFolder) }
       if files.isEmpty { Text("No completed frames recorded yet.").foregroundStyle(.secondary) }
       ForEach(files) { r in
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
           Text(r.outputName).font(.subheadline)
           Text(
             "\(bytes(r.inputSize)) → \(bytes(r.outputSize)) · \(String(format: "%.2f s", r.elapsedSeconds))"
@@ -143,6 +151,9 @@ struct Results: View {
           .font(.caption)
           .foregroundStyle(.secondary)
         }
+        #if os(macOS)
+        .padding(.vertical, 4)
+        #endif
       }
     }
     .navigationTitle("Frame results")
@@ -158,6 +169,7 @@ struct Results: View {
 }
 
 struct SettingsView: View {
+  @State private var confirmHistory = false
   @EnvironmentObject var model: Model
   @State private var tempBytes = 0
   @State private var tempClearedMessage = ""
@@ -165,6 +177,38 @@ struct SettingsView: View {
   var body: some View {
     let o = $model.library.options
     Form {
+      Section("History") {
+        Button("Clear All History", role: .destructive) { confirmHistory = true }
+          .confirmationDialog("Clear all history?", isPresented: $confirmHistory, titleVisibility: .visible) {
+            Button("Clear All History", role: .destructive) { model.clearHistory() }
+            Button("Cancel", role: .cancel) {}
+          } message: {
+            Text("Removes recent folders, Continue suggestions, logs and inactive tasks. Active and pending jobs, unfinished recovery work, saved servers and images are kept.")
+          }
+      }
+      Section {
+        Picker("New folder jobs", selection: Binding(
+          get: { model.library.options.newJobMode },
+          set: { model.library.options.workerMode = $0; model.save() })) {
+          ForEach(["GPU", "ANE", "Both"], id: \.self) { Text($0) }
+        }
+        let batch = model.library.options.aneBatchSize ?? model.library.options.blobSize
+        Stepper("ANE batch size · \(batch)", value: Binding(
+          get: { model.library.options.aneBatchSize ?? model.library.options.blobSize },
+          set: { model.library.options.aneBatchSize = $0 }), in: 1...500)
+        Toggle("Use Core ML on GPU", isOn: Binding(
+          get: { model.library.options.usesCoreMLGPU },
+          set: { model.library.options.gpuCoreML = $0; model.save() }))
+        Picker("Core ML model", selection: Binding(
+          get: { model.library.options.coreMLModel },
+          set: { model.library.options.aneModel = $0; model.save() })) {
+          ForEach(CoreMLInferenceBackend.names, id: \.self) { Text($0) }
+        }
+      } header: {
+        Text("Workers")
+      } footer: {
+        Text("ANE requires macOS 15 or iOS 18 and a compatible device. Both creates two independent jobs per folder. Workers claim different batches. Models can produce visibly different frames. Use one worker for consistent video.")
+      }
       Section("Worker") {
         TextField("Name", text: o.worker)
         Text(model.library.options.identifier.uuidString)
@@ -179,55 +223,59 @@ struct SettingsView: View {
         }
         .pickerStyle(.segmented)
 
-        Picker("Model", selection: o.modelName) {
-          ForEach(InferenceConfiguration.availableModels, id: \.self) { name in
-            Text(name.dropLast(3).replacingOccurrences(of: "-", with: " ").capitalized
-              .replacingOccurrences(of: "Ultrasharp", with: "UltraSharp")).tag(name)
+        if model.library.options.usesCoreMLGPU {
+          Text("GPU and ANE use the selected Core ML model with 512 px tiles.")
+        } else {
+          Picker("Model", selection: o.modelName) {
+            ForEach(InferenceConfiguration.availableModels, id: \.self) { name in
+              Text(name.dropLast(3).replacingOccurrences(of: "-", with: " ").capitalized
+                .replacingOccurrences(of: "Ultrasharp", with: "UltraSharp")).tag(name)
+            }
+            if !InferenceConfiguration.availableModels.contains(o.modelName.wrappedValue) {
+              Text("Unavailable").tag(o.modelName.wrappedValue)
+            }
           }
-          if !InferenceConfiguration.availableModels.contains(o.modelName.wrappedValue) {
-            Text("Unavailable").tag(o.modelName.wrappedValue)
-          }
-        }
-        .pickerStyle(.menu)
-        .onChange(of: o.modelName.wrappedValue) { _ in model.save() }
+          .pickerStyle(.menu)
+          .onChange(of: o.modelName.wrappedValue) { _ in model.save() }
 
-        Picker("Tile size", selection: o.tileSize) {
-          Text("Auto").tag(0)
-          Text("64").tag(64)
-          Text("128").tag(128)
-          Text("256").tag(256)
-          Text("512").tag(512)
-        }
+          Picker("Tile size", selection: o.tileSize) {
+            Text("Auto").tag(0)
+            Text("64").tag(64)
+            Text("128").tag(128)
+            Text("256").tag(256)
+            Text("512").tag(512)
+          }
 
-        Picker("Device", selection: o.device) {
-          Text("Automatic").tag(InferenceDevice.automatic)
-          if model.metrics.supportsGPU {
-            Text("GPU").tag(InferenceDevice.gpu)
+          Picker("Device", selection: o.device) {
+            Text("Automatic").tag(InferenceDevice.automatic)
+            if model.metrics.supportsGPU {
+              Text("GPU").tag(InferenceDevice.gpu)
+            }
+            if model.metrics.supportsCPU {
+              Text("CPU").tag(InferenceDevice.cpu)
+            }
           }
-          if model.metrics.supportsCPU {
-            Text("CPU").tag(InferenceDevice.cpu)
+          if !model.metrics.supportsGPU {
+            Text("GPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
           }
-        }
-        if !model.metrics.supportsGPU {
-          Text("GPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
-        }
-        if !model.metrics.supportsCPU {
-          Text("CPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
+          if !model.metrics.supportsCPU {
+            Text("CPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
+          }
         }
       } header: {
-        Text("AI Upscaling")
+        Text("GPU worker")
       } footer: {
-        Text("Digital Art is the default. Changes apply when a job starts or resumes.")
+        Text("Changes apply when a job starts or resumes.")
       }
 
       Section {
-        Stepper("Blob size · \(o.blobSize.wrappedValue)", value: o.blobSize, in: 1...500)
+        Stepper("Batch size · \(o.blobSize.wrappedValue)", value: o.blobSize, in: 1...500)
         Toggle("Prefetch next compressed frame", isOn: o.prefetchOneFrame)
         Toggle("Read back and verify uploads", isOn: o.verifyTransfers)
       } header: {
-        Text("Workload & Blobs")
+        Text("Workload & Batches")
       } footer: {
-        Text("Used when splitting loose images into blobs. Already split blobs are processed as-is.")
+        Text("This worker claims up to this many loose images at a time. Other workers can claim the rest. Existing blobs stay intact.")
       }
 
       Section("Network & Retries") {
@@ -262,6 +310,12 @@ struct SettingsView: View {
         NavigationLink("Third-party licenses") { Licenses() }
       }
     }
+    #if os(macOS)
+    .formStyle(.grouped)
+    .scrollIndicators(.visible)
+    .frame(maxWidth: 840)
+    .frame(maxWidth: .infinity, alignment: .top)
+    #endif
     .onAppear { tempBytes = model.temporaryStorageBytes() }
     .onDisappear { model.save() }
   }
@@ -287,6 +341,9 @@ struct Logs: View {
       if model.library.events.isEmpty { Text("No events yet.").foregroundStyle(.secondary) }
       ForEach(model.library.events.indices.reversed(), id: \.self) { i in
         Text(model.library.events[i]).font(.caption.monospaced()).textSelection(.enabled)
+          #if os(macOS)
+          .padding(.vertical, 4)
+          #endif
       }
     }.toolbar {
       ShareLink(item: model.library.events.joined(separator: "\n")) {

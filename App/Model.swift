@@ -3,11 +3,46 @@ import BackgroundTasks
 #else
 import IOKit.ps
 
-var externalPower: Bool {
-  guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return false }
-  return IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String? == kIOPSACPowerValue
-}
+import Foundation
 
+struct MacPower: Equatable {
+  let external: Bool
+  let label: String
+
+  static func read() -> MacPower {
+    guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+      return MacPower(external: false, label: "Unavailable")
+    }
+    let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?
+    let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as [AnyObject]? ?? []
+    for item in sources {
+      guard let battery = IOPSGetPowerSourceDescription(info, item)?.takeUnretainedValue()
+        as? [String: Any], battery[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+        battery[kIOPSIsPresentKey] as? Bool != false else { continue }
+      return status(source: source, battery: battery)
+    }
+    return status(source: source, battery: [:])
+  }
+
+  static func status(source: String?, battery: [String: Any]) -> MacPower {
+    let external = source == kIOPSACPowerValue
+    let fallback = external ? "External power" : source == kIOPSBatteryPowerValue ? "On battery" : "Unavailable"
+    guard let capacity = battery[kIOPSCurrentCapacityKey] as? Int, capacity >= 0,
+      let maximum = battery[kIOPSMaxCapacityKey] as? Int, maximum > 0 else {
+      return MacPower(external: external, label: fallback)
+    }
+    let percent = min(100, Int((100 * Double(capacity) / Double(maximum)).rounded()))
+    let state: String
+    if battery[kIOPSIsChargingKey] as? Bool == true {
+      state = "Charging"
+    } else if external {
+      state = percent == 100 ? "Full" : "Plugged in, not charging"
+    } else {
+      state = fallback
+    }
+    return MacPower(external: external, label: "\(percent)% · \(state)")
+  }
+}
 #endif
 import Darwin
 import SwiftUI
@@ -15,21 +50,38 @@ import SwiftUI
 @MainActor final class Model: ObservableObject {
   @Published var library = Library()
   @Published var problem: String?
-  @Published var current: UUID?
+  struct WorkerSlot: Identifiable {
+    let id: UUID
+    let ane: Bool
+    let control = Control()
+    let gate = FrameGate()
+    let started = Date()
+    let base: Int
+    var elapsed: Int { base + Int(Date().timeIntervalSince(started)) }
+    var label: String { ane ? "ANE" : "GPU" }
+  }
+  @Published private(set) var slots = [WorkerSlot]()
+  var current: UUID? { slots.first?.id }
+  private var otherResume: UUID?
   @Published var selected: UUID?
   @Published var metrics = Metrics()
   @Published var elapsed = 0
   @Published var down = 0
   @Published var up = 0
+  #if os(macOS)
+  @Published private(set) var macPower = MacPower.read()
+
+  private func refreshPower() {
+    let power = MacPower.read()
+    if power != macPower { macPower = power }
+  }
+  #endif
   @Published var memory = 0
   @Published var pausedReason: String?
   @Published var section = 0
   @Published var pendingAction = ""
 
-  private var control = Control()
-  private var started = Date()
   private var previous = Date()
-  private var base = 0
   private var idleBefore = false
   private var dirty = false
   private var readOnly = false
@@ -40,12 +92,21 @@ import SwiftUI
 #else
   private var activity: NSObjectProtocol?
 #endif
-  private let gate = FrameGate()
   private var inBackground = false
 
   var job: Job? {
     library.queued.first { $0.id == (current ?? selected) }
       ?? library.queued.first { $0.state == .pending }
+  }
+
+  var workerName: String {
+    let name = library.options.worker.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard name.isEmpty || name == "UpscaylWorker" else { return name }
+    #if os(macOS)
+      return Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    #else
+      return UIDevice.current.name
+    #endif
   }
 
   var running: Bool { current != nil }
@@ -55,7 +116,7 @@ import SwiftUI
     let b = UIDevice.current.batteryState
     if library.options.power && b != .charging && b != .full { return "Waiting for external power" }
 #else
-    if library.options.power && !externalPower { return "Waiting for external power" }
+    if library.options.power && !macPower.external { return "Waiting for external power" }
 #endif
     return nil
   }
@@ -72,7 +133,7 @@ import SwiftUI
           library.jobs[i].issue = "Interrupted. Resume to reconcile and continue."
           selected = library.jobs[i].id
         }
-        if library.lastClaim == nil {
+        if library.continueDismissed != true, library.lastClaim == nil {
           for job in library.jobs.reversed() where job.state != .completed {
             if let claim = Self.activeClaim(job) {
               library.lastClaim = RememberedClaim(
@@ -97,6 +158,7 @@ import SwiftUI
     continuation.onChange = { [weak self] in self?.applyFrameGate() }
     continuation.onEnd = { [weak self] end in self?.continuationEnded(end) }
 #endif
+    library.options.worker = workerName
     save()
   }
 
@@ -107,7 +169,7 @@ import SwiftUI
       dirty = false
     } catch {
       problem = error.localizedDescription
-      control.request = .pause
+      stop(.pause)
     }
   }
 
@@ -115,6 +177,36 @@ import SwiftUI
     library.events.append(Date().ISO8601Format() + "  " + text)
     if library.events.count > 500 { library.events.removeFirst(library.events.count - 500) }
     dirty = true
+  }
+
+  func dismissContinue() {
+    guard !readOnly else { return }
+    library.continueDismissed = true
+    save()
+  }
+
+  func clearHistory() {
+    guard !readOnly else { return }
+    library.recent.removeAll()
+    library.events.removeAll()
+    library.continueDismissed = true
+    library.lastClaim = nil
+    library.jobs.removeAll { job in
+      guard job.state != .active, job.state != .pending || job.cleared == true else { return false }
+      // Never discard an outstanding claim or an unreadable recovery journal.
+      let file = job.folder.appendingPathComponent("state.json")
+      guard FileManager.default.fileExists(atPath: file.path) else { return true }
+      guard let data = try? Data(contentsOf: file),
+        let journal = try? JSONDecoder().decode(Journal.self, from: data) else { return false }
+      return journal.claim == nil && journal.frame == nil
+    }
+    if let selected, !library.queued.contains(where: { $0.id == selected }) { self.selected = nil }
+    if let id = resumeAfterResource, !library.queued.contains(where: { $0.id == id }) {
+      resumeAfterResource = nil
+      pausedReason = nil
+    }
+    if !running { metrics = Metrics(); elapsed = 0 }
+    save()
   }
 
   func clearTasks(_ id: UUID? = nil) {
@@ -201,8 +293,12 @@ import SwiftUI
   func enqueueFolders(_ places: [Location], adoption: String? = nil) {
     guard !readOnly, !places.isEmpty else { return }
     for place in places {
-      let added = Job(location: place, adoption: adoption)
-      library.jobs.append(added)
+      let mode = library.options.newJobMode
+      let useANE = mode == "ANE" || (adoption?.hasSuffix(" · ANE") == true && mode == "Both")
+      library.jobs.append(Job(location: place, ane: useANE, adoption: adoption))
+      if mode == "Both", adoption == nil {
+        library.jobs.append(Job(location: place, ane: true))
+      }
       library.recent.removeAll { $0.server?.id == place.server?.id && $0.source == place.source }
       library.recent.insert(place, at: 0)
       library.recent = Array(library.recent.prefix(12))
@@ -219,6 +315,9 @@ import SwiftUI
 
   func rememberClaim(_ job: Job, _ workName: String?) {
     if let workName, !workName.isEmpty {
+      if library.lastClaim?.jobID != job.id || library.lastClaim?.workName != workName {
+        library.continueDismissed = nil
+      }
       library.lastClaim = RememberedClaim(
         location: job.location, workName: workName, jobID: job.id, updated: Date())
       dirty = true
@@ -248,36 +347,65 @@ import SwiftUI
     (try? Journal.load(from: job.folder))?.claim?.workName
   }
 
-  func start(_ id: UUID? = nil) {
-    guard !running, !readOnly,
-      let idx = library.jobs.firstIndex(where: {
-        $0.cleared != true && (id == nil ? $0.state == .pending : $0.id == id && $0.state != .completed)
-      })
-    else { return }
-    let job = library.jobs[idx]
-    selected = job.id
+  func canStart(_ job: Job) -> Bool {
+    pendingAction.isEmpty && !slots.contains { $0.ane == (job.ane == true) }
+  }
+
+  func start(_ id: UUID? = nil, together: Bool = true) {
+    #if os(macOS)
+    refreshPower()
+    #endif
+    guard !readOnly, pendingAction.isEmpty,
+      let job = library.queued.first(where: {
+        id == nil ? $0.state == .pending && canStart($0) : $0.id == id && $0.state != .completed && $0.state != .active
+      }), !slots.contains(where: { $0.ane == (job.ane == true) }) else { return }
     if let reason = resourceBlock {
       pausedReason = reason
       resumeAfterResource = job.id
       return
     }
-    resumeAfterResource = nil
     pausedReason = nil
-    current = job.id
+    resumeAfterResource = nil
+    launch(job)
+    guard together else { return }
+    if let peer = library.queued.first(where: {
+      $0.location.id == job.location.id && canStart($0) &&
+        ($0.state == .pending || ($0.state == .paused && job.state == .paused))
+    }) ?? library.queued.first(where: { $0.state == .pending && canStart($0) }) {
+      launch(peer)
+    }
+  }
+
+  private func launch(_ job: Job) {
+    let ane = job.ane == true
+    guard !slots.contains(where: { $0.ane == ane }),
+      let idx = library.jobs.firstIndex(where: { $0.id == job.id && $0.state != .active }) else { return }
+    let first = !running
+    let slot = WorkerSlot(id: job.id, ane: ane, base: job.seconds)
+    slots.append(slot)
+    selected = current
     library.jobs[idx].state = .active
     library.jobs[idx].issue = nil
     pendingAction = ""
-    control = Control()
-    metrics = Metrics()
-    metrics.scale = library.options.scale
-    metrics.tileSize = library.options.tileSize
-    metrics.modelName = library.options.modelName
-    base = job.seconds
-    elapsed = base
-    previous = Date()
-    started = previous
-    let options = library.options
-    let token = control
+    var settings = library.options
+    var owner = workerName
+    while owner.utf8.count > 224 { owner.removeLast() }
+    settings.worker = owner + " · " + slot.label
+    if ane || settings.usesCoreMLGPU {
+      settings.device = ane ? .neuralEngine : .gpu
+      settings.tileSize = 512
+      if ane { settings.blobSize = settings.aneBatchSize ?? settings.blobSize }
+      settings.modelName = settings.coreMLModel
+    }
+    let options = settings
+    let token = slot.control
+    if first {
+      metrics = Metrics()
+      metrics.scale = options.scale
+      metrics.tileSize = options.tileSize
+      metrics.modelName = options.modelName
+      elapsed = slot.base
+      previous = Date()
 #if os(iOS)
     idleBefore = UIApplication.shared.isIdleTimerDisabled
     if options.awake { UIApplication.shared.isIdleTimerDisabled = true }
@@ -287,21 +415,22 @@ import SwiftUI
       reason: "Upscaling images")
 
 #endif
-    event("Starting \(job.location.source)")
+    }
+    event("[\(slot.label)] Starting \(job.location.source)")
     save()
 
 #if os(iOS)
     applyFrameGate()
-    submitContinuation()
+    if first { submitContinuation() }
 #endif
 
     let report: @Sendable (String) -> Void = { [weak self] message in
-      Task { @MainActor in self?.event(message) }
+      Task { @MainActor in self?.event("[\(slot.label)] " + message) }
     }
     let onClaimChange: @Sendable (String?) -> Void = { [weak self] workName in
       Task { @MainActor in self?.rememberClaim(job, workName) }
     }
-    let frameGate = gate
+    let frameGate = slot.gate
 
     Task {
       let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
@@ -315,7 +444,7 @@ import SwiftUI
               token.addTransferBytes(down: d, up: u)
             }
           }
-          let backend = RealInferenceBackend()
+          let backend = makeBackend(for: options)
           let worker = try Worker(
             storage: store,
             inputFolder: inputFolder,
@@ -338,11 +467,16 @@ import SwiftUI
   }
 
   private func finish(_ id: UUID, _ result: Result<Void, Error>) {
+    guard let slot = slots.first(where: { $0.id == id }) else { return }
+    let control = slot.control
     let wasCancelled = (try? result.get()) == nil && (control.request == .pause || control.request == .stop)
     let snap = control.snapshot
-    metrics = snap
-    current = nil
-    pendingAction = ""
+    slots.removeAll { $0.id == id }
+    metrics = slots.first?.control.snapshot ?? snap
+    elapsed = slots.first?.elapsed ?? slot.elapsed
+    if !running {
+      selected = id
+      pendingAction = ""
 #if os(iOS)
     UIApplication.shared.isIdleTimerDisabled = idleBefore
     if assertion != .invalid {
@@ -356,8 +490,9 @@ import SwiftUI
 
 #endif
 
+    }
     guard let idx = library.jobs.firstIndex(where: { $0.id == id }) else { return }
-    library.jobs[idx].seconds = elapsed
+    library.jobs[idx].seconds = slot.elapsed
     library.jobs[idx].count = snap.completed
 
     switch result {
@@ -373,9 +508,9 @@ import SwiftUI
         library.jobs[idx].state = .completed
         library.jobs[idx].adoption = nil
         event("Completed \(library.jobs[idx].location.source)")
-        if let next = library.queued.first(where: { $0.state == .pending }) {
+        if let next = library.queued.first(where: { $0.state == .pending && ($0.ane == true) == slot.ane }) {
           save()
-          start(next.id)
+          if resourceBlock == nil { launch(next) } else { start(next.id) }
           return
         }
       }
@@ -397,19 +532,31 @@ import SwiftUI
     save()
   }
 
+  func stopWorker(_ id: UUID, _ mode: StopMode) {
+    slots.first(where: { $0.id == id })?.control.request = mode
+    slots.first(where: { $0.id == id })?.gate.open()
+    objectWillChange.send()
+  }
+
   func stop(_ mode: StopMode) {
     guard running else { return }
-    control.request = mode
+    for slot in slots {
+      slot.control.request = mode
+      if mode == .pause || mode == .stop { slot.gate.open() }
+    }
     switch mode {
     case .pause: pendingAction = "Pausing..."
     case .finishFrame: pendingAction = "Finishing frame..."
-    case .finishBlob: pendingAction = "Finishing blob..."
+    case .finishBlob: pendingAction = "Finishing batch..."
     case .stop: pendingAction = "Stopping..."
     case .none: pendingAction = ""
     }
   }
 
   func tick() {
+    #if os(macOS)
+    refreshPower()
+    #endif
     var info = mach_task_basic_info()
     var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
     let kerr = withUnsafeMutablePointer(to: &info) {
@@ -419,18 +566,24 @@ import SwiftUI
     }
     if kerr == KERN_SUCCESS { memory = Int(info.resident_size) }
 
-    if running {
-      elapsed = base + Int(Date().timeIntervalSince(started))
-      metrics = control.snapshot
-      let (d, u) = control.drainTransferBytes()
-      down = d
-      up = u
+    if let primary = slots.first {
+      elapsed = primary.elapsed
+      metrics = primary.control.snapshot
+      down = 0
+      up = 0
+      for slot in slots {
+        let (d, u) = slot.control.drainTransferBytes()
+        down += d
+        up += u
+      }
 #if os(iOS)
       reportContinuation()
 #endif
-      if let reason = resourceBlock, control.request == .none {
+      if let reason = resourceBlock, slots.contains(where: { $0.control.request == .none }) {
         pausedReason = reason
-        resumeAfterResource = current
+        let active = slots.filter { $0.control.request == .none }
+        resumeAfterResource = active.first?.id
+        otherResume = active.dropFirst().first?.id
         stop(.pause)
       }
       if Date().timeIntervalSince(previous) >= 5, dirty {
@@ -443,7 +596,9 @@ import SwiftUI
       if let resumeID = resumeAfterResource, resourceBlock == nil, library.options.autoResume {
         pausedReason = nil
         resumeAfterResource = nil
-        start(resumeID)
+        start(resumeID, together: false)
+        if let otherResume { start(otherResume, together: false) }
+        otherResume = nil
       }
     }
   }
@@ -512,9 +667,9 @@ import SwiftUI
   /// foreground again unless a continuous background task keeps GPU access alive.
   private func applyFrameGate() {
     if inBackground && !continuation.isActive {
-      gate.close()
+      for slot in slots { slot.gate.close() }
     } else {
-      gate.open()
+      for slot in slots { slot.gate.open() }
     }
   }
 
@@ -541,7 +696,7 @@ import SwiftUI
 
   private var continuationSubtitle: String {
     if !metrics.currentFilename.isEmpty { return metrics.currentFilename }
-    if metrics.blobTotal > 0 { return "Blob \(metrics.blobNumber) of \(metrics.blobTotal)" }
+    if metrics.blobNumber > 0 { return "Batch \(metrics.blobNumber) · \(metrics.blobCompleted)/\(metrics.blobFrameTotal)" }
     return job?.location.source ?? "Upscaling"
   }
 

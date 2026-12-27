@@ -129,11 +129,79 @@ func testBlobCreationAndUpscaylWorkflow() async throws {
     "Count existing outputs and archived originals, excluding temporary uploads")
 }
 
+func testIndependentBatchSizes(_ store: Storage) async throws {
+  let tmp = try makeTempDir("bounded")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  try store.mkdir("bounded")
+  for i in 0..<9 { try store.write("bounded/f\(i).png", data: validSmallPNG) }
+  let gate = FrameGate()
+  gate.close()
+  defer { gate.open() }
+  func makeWorker(_ size: Int) throws -> Worker {
+    var opts = Options()
+    opts.worker = "Worker \(size)"
+    opts.blobSize = size
+    let c = Control()
+    return try Worker(storage: store, inputFolder: "bounded", options: opts, control: c,
+      journalFolder: tmp.appendingPathComponent("worker-\(size)"),
+      backend: MockInferenceBackend(processingDuration: 0.02),
+      frameGate: gate)
+  }
+  let small = try makeWorker(2), large = try makeWorker(4)
+  async let first: Void = small.run()
+  async let second: Void = large.run()
+  // Stop both at their first GPU call and inspect the share before either finishes.
+  for _ in 0..<250 {
+    if !small.control.snapshot.currentFilename.isEmpty && !large.control.snapshot.currentFilename.isEmpty { break }
+    try await Task.sleep(nanoseconds: 40_000_000)
+  }
+  let during = try? store.list("bounded")
+  small.control.request = .finishBlob
+  large.control.request = .finishBlob
+  gate.open()
+  _ = try await (first, second)
+  let entries = during ?? []
+  try check(Set(entries.compactMap { Worker.claimDetails($0.name)?.worker }) == ["Worker 2", "Worker 4"], "Named claims")
+  try check(Entry.sortedImages(entries).count == 3 && entries.filter { Worker.isWorkDirectory($0.name) }.count == 2
+    && !entries.contains(where: Worker.isBlobDirectory), "Only the two active batches may be reserved")
+  try check(small.control.snapshot.completed == 2 && large.control.snapshot.completed == 4,
+    "Each worker must take exactly one batch of its own size")
+  try check(small.control.snapshot.sourceTotal == 9 && large.control.snapshot.sourceTotal == 9,
+    "Progress must include loose files")
+  let left = try store.list("bounded")
+  try check(Entry.sortedImages(left).count == 3, "Unclaimed images must remain loose")
+  try check(left.allSatisfy { $0.isSupportedImage || $0.name == "done" }, "Unexpected second reservation")
+  try check(try store.list("bounded upscayl").filter(\.isPNG).count == 6, "Finish must publish before stopping")
+  try check(try store.list("bounded/done").filter(\.isPNG).count == 6, "Finish must archive each input once")
+  let old = "aus_20261227104743367 Original Mac"
+  try check(Worker.claimDetails(old)?.time == "2026-12-27 10:47:43.367", "Claim milliseconds")
+  try check(Worker.claimLabel(old) == "Original Mac\nLast claimed 2026-12-27 10:47:43.367",
+    "Takeover label")
+  try store.mkdir("bounded/" + old)
+  let file = Entry.sortedImages(left)[0].name
+  try store.move("bounded/" + file, "bounded/" + old + "/" + file, replace: false)
+  var opts = Options()
+  opts.worker = "Replacement Mac"
+  let tail = try Worker(storage: store, inputFolder: "bounded", options: opts, control: Control(),
+    journalFolder: tmp.appendingPathComponent("takeover"), backend: MockInferenceBackend(),
+    adoptionWorkName: old, onClaimChange: { name in
+      if let name { precondition(Worker.claimDetails(name)?.worker == "Replacement Mac") }
+    })
+  try await tail.run()
+  try check(tail.control.snapshot.completed == 3, "Last batch should take only the remainder")
+  try check(try store.list("bounded upscayl").filter(\.isPNG).count == 9, "Missing output")
+}
+
 func testTwoWorkersCompeting() async throws {
   let tmp = try makeTempDir("race")
   defer { try? FileManager.default.removeItem(at: tmp) }
   let store = Disk(tmp, distributed: true, isDisposableTest: true)
   try store.mkdir("show")
+  // Simulate a stale child name after another worker renamed the parent.
+  do {
+    _ = try store.info("show/blob_missing/frame.png")
+    throw Failure("Expected a rescan signal for a vanished batch")
+  } catch let error as IOFailure where error.code == ENOENT {}
   for b in 1...4 {
     let blob = String(format: "show/blob_%03d", b)
     try store.mkdir(blob)
@@ -349,6 +417,39 @@ func testTemporaryDisconnectAndPrefetchRecovery() async throws {
   try check(done.count == 4, "Expected 4 archived sources after temporary disconnect, got \(done.count)")
 }
 
+func testSplitWaitAndCopyOnlyGuard() async throws {
+  let tmp = try makeTempDir("splitWait")
+  defer { try? FileManager.default.removeItem(at: tmp) }
+  let disk = Disk(tmp, distributed: true, isDisposableTest: true)
+  try disk.mkdir("frames")
+  try disk.write("frames/a.png", data: validSmallPNG)
+  let c = Control()
+  func make(_ store: Disk) throws -> Worker {
+    try Worker(storage: store, inputFolder: "frames", options: Options(), control: c,
+      journalFolder: tmp.appendingPathComponent("state"),
+      backend: MockInferenceBackend(processingDuration: 0.01))
+  }
+  do {
+    try await make(Disk(tmp, isDisposableTest: true)).run()
+    throw Failure("Copy-only job was accepted")
+  } catch let error as Failure {
+    try check(error.localizedDescription.contains("cannot safely move"), "Wrong preflight failure")
+  }
+  try check(try disk.info("frames/.aus-split") == nil, "Copy-only job created a lock")
+  try disk.mkdir("frames/.aus-split")
+  let worker = try make(disk)
+  let task = Task { try await worker.run() }
+  for _ in 0..<50 {
+    if c.snapshot.status.contains(".aus-split") { break }
+    try await Task.sleep(nanoseconds: 20_000_000)
+  }
+  let waiting = c.snapshot.status
+  c.request = .stop
+  _ = try? await task.value
+  try check(waiting.contains(".aus-split"), "Missing lock status")
+  try check(try disk.info("frames/.aus-split") != nil, "Removed another worker's lock")
+}
+
 func testSafeCancellationReleasesBlob() async throws {
   let tmp = try makeTempDir("cancel")
   defer { try? FileManager.default.removeItem(at: tmp) }
@@ -394,6 +495,7 @@ func testSMB2Loopback() async throws {
   let shares = try net.shares()
   try check(shares.contains { $0.caseInsensitiveCompare("frames") == .orderedSame }, "Expected 'frames' share from loopback server, got \(shares)")
 
+  try await testIndependentBatchSizes(net)
   try net.mkdir("smb_job")
   try net.mkdir("smb_job/blob_001")
   try net.write("smb_job/blob_001/空 01.png", data: validSmallPNG)
@@ -541,8 +643,24 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
         try await testSMB2Loopback()
         print("PASS SMB2 loopback tests")
       } else {
+        if #available(macOS 15, iOS 18, *) {
+          var options = Options()
+          let oldQueue = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(options))
+          try check(oldQueue.newJobMode == "Both" && oldQueue.usesCoreMLGPU
+            && oldQueue.coreMLModel == "anime_6B", "Unexpected defaults for missing worker settings")
+          options.workerMode = "GPU"
+          options.gpuCoreML = false
+          options.aneModel = "animevideo"
+          let saved = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(options))
+          try check(saved.newJobMode == "GPU" && !saved.usesCoreMLGPU
+            && saved.coreMLModel == "animevideo", "Explicit worker settings were lost")
+        }
+        try await testSplitWaitAndCopyOnlyGuard()
         try await testMockGuardrail()
         try await testBlobCreationAndUpscaylWorkflow()
+        let batchRoot = try makeTempDir("batchRoot")
+        defer { try? FileManager.default.removeItem(at: batchRoot) }
+        try await testIndependentBatchSizes(Disk(batchRoot, distributed: true, isDisposableTest: true))
         try await testTwoWorkersCompeting()
         try await testDuplicateAndExistingAndPartialPNGs()
         try await testInterruptedTransferAndRestartRecovery()

@@ -11,6 +11,7 @@
 		04638A2CAECCDF4E9724575A /* smb2-cmd-lock.c in Sources */ = {isa = PBXBuildFile; fileRef = 3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */; };
 		051C506273043C181B64D3BC /* sync.c in Sources */ = {isa = PBXBuildFile; fileRef = 359E0C75CEF3273592C5EA1C /* sync.c */; };
 		07735A11C601862B34F4A3CC /* sha224-256.c in Sources */ = {isa = PBXBuildFile; fileRef = 0481BDF7D0592901AA619162 /* sha224-256.c */; };
+		08C396ED5D42364115EB769B /* RealESRGAN_x4plus_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 7B00F636753732C622D87686 /* RealESRGAN_x4plus_522_fp16.mlpackage */; };
 		0D97EEBD162FEF2F390345FB /* spnego-wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = 6B7FD5B01F1D2932EA4A12A4 /* spnego-wrapper.c */; };
 		0F4544717838BBB2ABA1C65B /* smb2-cmd-oplock-break.c in Sources */ = {isa = PBXBuildFile; fileRef = 88D5F80D5C5F06D4D38D0FF5 /* smb2-cmd-oplock-break.c */; };
 		11AB1DAB20DD420BF42D0708 /* smb2-cmd-query-info.c in Sources */ = {isa = PBXBuildFile; fileRef = 62B0251ECDBEC267F7B5A084 /* smb2-cmd-query-info.c */; };
@@ -40,6 +41,7 @@
 		5E76455C24539FCE13DA2536 /* Options.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AD2067CD82CB7644B46663 /* Options.swift */; };
 		60D257C206851E1815DE465F /* usha.c in Sources */ = {isa = PBXBuildFile; fileRef = 972F4997D78F2EA50BDC3AAD /* usha.c */; };
 		6961D9E28A749EBBF7DDA995 /* aes-armv8.c in Sources */ = {isa = PBXBuildFile; fileRef = D305BCB9A0290109C7619600 /* aes-armv8.c */; };
+		697308D7125FE3FFD22CBD15 /* RealESRGAN_general_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = C6BCCDEA7456A2CC2D5B6B4F /* RealESRGAN_general_522_fp16.mlpackage */; };
 		6CDF6D26838E099C711FD5C1 /* smb2-cmd-close.c in Sources */ = {isa = PBXBuildFile; fileRef = D6D86A1E2CC4FF58E31332BF /* smb2-cmd-close.c */; };
 		6D288E68FA158651F77B6516 /* smb2-data-security-descriptor.c in Sources */ = {isa = PBXBuildFile; fileRef = 084EBE2C2CC21B1F1DC3BE69 /* smb2-data-security-descriptor.c */; };
 		6E057B249100651B702A1C1A /* pdu.c in Sources */ = {isa = PBXBuildFile; fileRef = 9CDF72BD2455DFAFF40A873D /* pdu.c */; };
@@ -47,6 +49,7 @@
 		6F7507815A5244090EB0610B /* aes_apple.c in Sources */ = {isa = PBXBuildFile; fileRef = C4C71D2076BECC78F65E15E6 /* aes_apple.c */; };
 		7214857D431FAAE237FA5EDE /* smb2-cmd-tree-connect.c in Sources */ = {isa = PBXBuildFile; fileRef = 30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */; };
 		7C963F29B6E594FAB4E7629F /* errors.c in Sources */ = {isa = PBXBuildFile; fileRef = 3722D8CBD25857E8283D8BFB /* errors.c */; };
+		83D7A5BEE7BAD11F0D66F169 /* RealESRGAN_animevideo_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 27FE207A410DB63F72DE2D7C /* RealESRGAN_animevideo_522_fp16.mlpackage */; };
 		88666830337523C28F3F6B05 /* smbdirect.c in Sources */ = {isa = PBXBuildFile; fileRef = 2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */; };
 		8C27B7FE652A96D6C1AE122A /* smb2-signing.c in Sources */ = {isa = PBXBuildFile; fileRef = FB4AAB2FE4D1483690C429F5 /* smb2-signing.c */; };
 		8D64C227387B859D62A90099 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D5C8828A4529BF4A404DFD /* Model.swift */; };
@@ -62,6 +65,7 @@
 		AE6033F70DB3740427031B2F /* hmac.c in Sources */ = {isa = PBXBuildFile; fileRef = 39555C03B306737EA8E08C21 /* hmac.c */; };
 		B063BC6FD803E4D97E8A1A7D /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA51996782823777F0A804A1 /* Main.swift */; };
 		B473DFA0ADA845622A7178A8 /* aes_reference.c in Sources */ = {isa = PBXBuildFile; fileRef = 58FB7FA43140E326201F18AC /* aes_reference.c */; };
+		B8CDB85F46C0B89A740606CE /* CoreMLInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 419C87AAD0273CEBB9B58D39 /* CoreMLInference.swift */; };
 		B8DE00FDDA1B23AD0AE32D98 /* smb2-data-filesystem-info.c in Sources */ = {isa = PBXBuildFile; fileRef = 58932F66CB3A41BB1E53D416 /* smb2-data-filesystem-info.c */; };
 		B96591279FAF4F656A8C8086 /* smb2-cmd-write.c in Sources */ = {isa = PBXBuildFile; fileRef = F23AD729BFD0376863F44B7C /* smb2-cmd-write.c */; };
 		C2FCE1137C31E65E17EA3E71 /* alloc.c in Sources */ = {isa = PBXBuildFile; fileRef = 9E993F5FF356BE937811802B /* alloc.c */; };
@@ -69,6 +73,7 @@
 		C51E1F7DDEEB9D36CB84CD9B /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = F1D8EFE3CF2E608B0A6E3013 /* aes.c */; };
 		C81A89ACB52FD2BC07F18162 /* compat.c in Sources */ = {isa = PBXBuildFile; fileRef = 53AACD424794CCAA3D6772DC /* compat.c */; };
 		C8C049D411B9C1A0BA1A0748 /* socket.c in Sources */ = {isa = PBXBuildFile; fileRef = 8DA65980F10A7557ADE3628A /* socket.c */; };
+		CA4B6A1D04C3D4E17C8702E8 /* RealESRGAN_anime_6B_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = DF90CD763CA1BE7005F047C4 /* RealESRGAN_anime_6B_522_fp16.mlpackage */; };
 		CAEC714B37B144539DCE2F54 /* smb2-cmd-create.c in Sources */ = {isa = PBXBuildFile; fileRef = DD743E164151D952B3F420DC /* smb2-cmd-create.c */; };
 		CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776D428702298C79B265C646 /* Inference.swift */; };
 		CBCCE1E8CE5325C21BB98A5C /* smb2-data-reparse-point.c in Sources */ = {isa = PBXBuildFile; fileRef = B2B1957DA18AECD2315948E2 /* smb2-data-reparse-point.c */; };
@@ -122,6 +127,7 @@
 		25A73B708A6467B4FC29B0AD /* hmac-md5.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "hmac-md5.c"; sourceTree = "<group>"; };
 		25F50FB535958D647A2EE455 /* Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Worker.swift; sourceTree = "<group>"; };
 		2716457D22540EBE0AE0EA51 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		27FE207A410DB63F72DE2D7C /* RealESRGAN_animevideo_522_fp16.mlpackage */ = {isa = PBXFileReference; path = RealESRGAN_animevideo_522_fp16.mlpackage; sourceTree = "<group>"; };
 		2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdParty.txt; sourceTree = "<group>"; };
 		2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = smbdirect.c; sourceTree = "<group>"; };
 		30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-tree-connect.c"; sourceTree = "<group>"; };
@@ -131,6 +137,7 @@
 		3AA02BEEDCC8E93455C98E90 /* smb2-cmd-error.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-error.c"; sourceTree = "<group>"; };
 		3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-lock.c"; sourceTree = "<group>"; };
 		3F79884D30F57C9E7E15D98D /* unicode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = unicode.c; sourceTree = "<group>"; };
+		419C87AAD0273CEBB9B58D39 /* CoreMLInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMLInference.swift; sourceTree = "<group>"; };
 		4376CA75C9A9FBEE9A58B419 /* aes128ccm.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes128ccm.c; sourceTree = "<group>"; };
 		50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-session-setup.c"; sourceTree = "<group>"; };
 		538D5033841CF59AACE9D2D0 /* quic.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = quic.c; sourceTree = "<group>"; };
@@ -150,6 +157,7 @@
 		730B67DF90183C2B3586837F /* smb2-cmd-notify-change.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-notify-change.c"; sourceTree = "<group>"; };
 		754186472424546C29020916 /* Journal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Journal.swift; sourceTree = "<group>"; };
 		776D428702298C79B265C646 /* Inference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inference.swift; sourceTree = "<group>"; };
+		7B00F636753732C622D87686 /* RealESRGAN_x4plus_522_fp16.mlpackage */ = {isa = PBXFileReference; path = RealESRGAN_x4plus_522_fp16.mlpackage; sourceTree = "<group>"; };
 		7BEB8AD7C01A5BAF158584D7 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		7CF61308B451CAC3E34A88BB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		7E2FA8147134529868E10C2D /* smb2-cmd-logoff.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-logoff.c"; sourceTree = "<group>"; };
@@ -169,6 +177,7 @@
 		C4C71D2076BECC78F65E15E6 /* aes_apple.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes_apple.c; sourceTree = "<group>"; };
 		C5A52FFB17C8386863BD624C /* libsmb2.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = libsmb2.c; sourceTree = "<group>"; };
 		C60481F43C9344BC00A0347C /* md5.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = md5.c; sourceTree = "<group>"; };
+		C6BCCDEA7456A2CC2D5B6B4F /* RealESRGAN_general_522_fp16.mlpackage */ = {isa = PBXFileReference; path = RealESRGAN_general_522_fp16.mlpackage; sourceTree = "<group>"; };
 		C91944EE74FA882F337D6092 /* Browser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Browser.swift; sourceTree = "<group>"; };
 		C99433DD0ED9E4971C2B12C6 /* smb2-share-enum.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-share-enum.c"; sourceTree = "<group>"; };
 		CB20767A79398C55E47922F7 /* smb2-cmd-read.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-read.c"; sourceTree = "<group>"; };
@@ -180,6 +189,7 @@
 		DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-flush.c"; sourceTree = "<group>"; };
 		DD743E164151D952B3F420DC /* smb2-cmd-create.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-create.c"; sourceTree = "<group>"; };
 		DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = UpscaylWorker.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF90CD763CA1BE7005F047C4 /* RealESRGAN_anime_6B_522_fp16.mlpackage */ = {isa = PBXFileReference; path = RealESRGAN_anime_6B_522_fp16.mlpackage; sourceTree = "<group>"; };
 		E11306CC46B26C5C74FB56B7 /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
 		E9F926D643BE60F4FDE0AD96 /* ntlmssp.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ntlmssp.c; sourceTree = "<group>"; };
 		EA51996782823777F0A804A1 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
@@ -217,6 +227,7 @@
 				2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */,
 				60361F2E74B7F3F813A7CBD7 /* App */,
 				C5E37E4405191E3AEADB4043 /* Core */,
+				C9B58830C331779F524B745A /* Models */,
 				6FC3D514FAF4982D8714ED9C /* Packages */,
 				B689A581DFBC6C01FCA7AEE1 /* SMB */,
 				1681664290A7C2FF8ACCD759 /* Products */,
@@ -259,6 +270,7 @@
 		C5E37E4405191E3AEADB4043 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				419C87AAD0273CEBB9B58D39 /* CoreMLInference.swift */,
 				05CB6D02B0A26685218000AB /* FrameGate.swift */,
 				776D428702298C79B265C646 /* Inference.swift */,
 				754186472424546C29020916 /* Journal.swift */,
@@ -269,6 +281,17 @@
 				25F50FB535958D647A2EE455 /* Worker.swift */,
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		C9B58830C331779F524B745A /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				DF90CD763CA1BE7005F047C4 /* RealESRGAN_anime_6B_522_fp16.mlpackage */,
+				27FE207A410DB63F72DE2D7C /* RealESRGAN_animevideo_522_fp16.mlpackage */,
+				C6BCCDEA7456A2CC2D5B6B4F /* RealESRGAN_general_522_fp16.mlpackage */,
+				7B00F636753732C622D87686 /* RealESRGAN_x4plus_522_fp16.mlpackage */,
+			);
+			path = Models;
 			sourceTree = "<group>";
 		};
 		DEF231F3EC8D46F5F62D12C5 /* lib */ = {
@@ -432,6 +455,7 @@
 			files = (
 				4768A11F9C3C9B4882D41EA3 /* Browser.swift in Sources */,
 				CF57F4034DDA747A7C2B0129 /* ContinuedProcessing.swift in Sources */,
+				B8CDB85F46C0B89A740606CE /* CoreMLInference.swift in Sources */,
 				FAF73E6239164665150ED3F5 /* DeviceCheck.swift in Sources */,
 				6EE72FB504C736151BB03900 /* FrameGate.swift in Sources */,
 				CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */,
@@ -441,6 +465,10 @@
 				8D64C227387B859D62A90099 /* Model.swift in Sources */,
 				DA3C3905E6FD831FD8C64031 /* Network.swift in Sources */,
 				5E76455C24539FCE13DA2536 /* Options.swift in Sources */,
+				CA4B6A1D04C3D4E17C8702E8 /* RealESRGAN_anime_6B_522_fp16.mlpackage in Sources */,
+				83D7A5BEE7BAD11F0D66F169 /* RealESRGAN_animevideo_522_fp16.mlpackage in Sources */,
+				697308D7125FE3FFD22CBD15 /* RealESRGAN_general_522_fp16.mlpackage in Sources */,
+				08C396ED5D42364115EB769B /* RealESRGAN_x4plus_522_fp16.mlpackage in Sources */,
 				1A48F303A33D611EB97AD32A /* Sections.swift in Sources */,
 				1B6322877B4E3A7FEB3E880E /* Storage.swift in Sources */,
 				F384D595B538F70144FC14D7 /* Worker.swift in Sources */,

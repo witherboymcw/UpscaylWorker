@@ -37,6 +37,7 @@ targets:
       - App
       - Core
       - ThirdParty.txt
+      - Models
     dependencies:
       - target: SMBTransport
         embed: true

@@ -55,6 +55,16 @@ struct Location: Identifiable, Codable, Equatable {
   static func picked(_ url: URL) throws -> Self {
     let ok = url.startAccessingSecurityScopedResource()
     defer { if ok { url.stopAccessingSecurityScopedResource() } }
+    #if os(macOS)
+      // Keep the input relative to its parent so output can be written alongside it.
+      let parent = url.deletingLastPathComponent()
+      if FileManager.default.isWritableFile(atPath: parent.path),
+        (try url.resourceValues(forKeys: [.isVolumeKey])).isVolume != true,
+        let bookmark = try? parent.bookmarkData(options: .minimalBookmark)
+      {
+        return Location(label: parent.lastPathComponent, bookmark: bookmark, path: url.lastPathComponent)
+      }
+    #endif
     return Location(
       label: url.lastPathComponent,
       bookmark: try url.bookmarkData(
@@ -79,7 +89,12 @@ struct Location: Identifiable, Codable, Equatable {
       bookmarkDataIsStale: &stale)
     guard !stale else { throw Failure("Folder access expired. Choose this folder again in Files.") }
     let access = root.startAccessingSecurityScopedResource()
+    #if os(macOS)
+    // Disk uses renamex_np(RENAME_EXCL) and never falls back to copy-and-delete.
+    let disk = Disk(root, distributed: true, scope: access ? root : nil)
+    #else
     let disk = Disk(root, distributed: false, scope: access ? root : nil)
+    #endif
     if !cleanPath.isEmpty {
       guard try disk.info(cleanPath)?.kind == .directory else { throw Failure("Folder unavailable") }
     }
@@ -93,6 +108,7 @@ struct Job: Identifiable, Codable {
   var location: Location
   var state = State.pending
   var cleared: Bool?
+  var ane: Bool?
   var adoption: String?
   var issue: String?
   var seconds = 0
@@ -117,6 +133,7 @@ struct Library: Codable {
   var servers = [Server]()
   var recent = [Location]()
   var jobs = [Job]()
+  var continueDismissed: Bool?
   var lastClaim: RememberedClaim?
   var events = [String]()
 

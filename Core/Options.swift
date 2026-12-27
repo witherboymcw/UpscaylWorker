@@ -6,6 +6,22 @@ import Foundation
 struct Options: Codable, Equatable {
   var worker: String
   var identifier = UUID()
+  var workerMode: String?
+  var gpuCoreML: Bool?
+  var aneModel: String?
+  var aneBatchSize: Int?
+
+  // Missing keys include queues saved before dual-worker support.
+  var usesCoreMLGPU: Bool {
+    if #available(macOS 15, iOS 18, *) { return gpuCoreML ?? true }
+    return false
+  }
+  var newJobMode: String {
+    if #available(macOS 15, iOS 18, *) { return workerMode ?? "Both" }
+    return workerMode ?? "GPU"
+  }
+  var coreMLModel: String { aneModel ?? "anime_6B" }
+
   var scale = 2
   var modelName = "digital-art-4x"
   var tileSize = 0  // 0 = Auto; otherwise 64, 128, 256, 512
@@ -44,8 +60,6 @@ enum StopMode: Sendable {
 struct Metrics: Sendable, Equatable {
   var status = "Idle"
   var blobNumber = 0
-  var blobTotal = 0
-  var currentBlobName = ""
   var currentFilename = ""
   var frameProgress: Double = 0
   var completed = 0

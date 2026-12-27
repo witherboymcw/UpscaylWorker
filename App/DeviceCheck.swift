@@ -62,7 +62,7 @@
           try await worker.run()
 
           guard control.snapshot.sourceTotal == 6, control.snapshot.publishedPNGs == 6 else {
-            throw Failure("Expected six published PNGs across two blobs")
+            throw Failure("Expected six published PNGs across two batches")
           }
           let outputs = try store.list("anime_ep01 upscayl").filter(\.isPNG)
           let doneEntries = try store.list("anime_ep01/done")
@@ -100,7 +100,7 @@
             await engine.shutdown()
             return "PASS worker and GPU " + results.joined(separator: ", ")
           }
-          return "PASS queue persistence, blob splitting (6 -> 2 blobs), mock upscaling, sibling output ('anime_ep01 upscayl'), done/ archival, and PNG validation"
+          return "PASS queue persistence, batch claims (6 -> 2 batches), mock upscaling, sibling output ('anime_ep01 upscayl'), done/ archival, and PNG validation"
         } catch {
           return "FAIL " + error.localizedDescription
         }

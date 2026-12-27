@@ -140,7 +140,11 @@ final class Disk: Storage, @unchecked Sendable {
     for part in path.split(separator: "/").dropLast() {
       u.appendPathComponent(String(part))
       var st = stat()
-      guard lstat(u.path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else {
+      // A peer can rename a batch between listing it and inspecting its children.
+      guard lstat(u.path, &st) == 0 else {
+        throw IOFailure(code: errno, path: path)
+      }
+      guard st.st_mode & S_IFMT == S_IFDIR else {
         throw Failure("Unavailable or unsafe directory \(part)")
       }
     }

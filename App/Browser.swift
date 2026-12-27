@@ -31,13 +31,13 @@ struct Locations: View {
 
   var body: some View {
     List {
-      if let last = model.library.lastClaim {
+      if model.library.continueDismissed != true, let last = model.library.lastClaim {
         Section("Continue where you left off") {
           Button {
             model.continueLastClaim()
           } label: {
             VStack(alignment: .leading, spacing: 4) {
-              Label("Resume \(last.workName)", systemImage: "arrow.counterclockwise.circle.fill")
+              Label("Resume · \(Worker.claimLabel(last.workName))", systemImage: "arrow.counterclockwise.circle.fill")
                 .font(.headline)
               Text(last.location.source).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -47,6 +47,7 @@ struct Locations: View {
           } label: {
             Label("Open folder", systemImage: "folder")
           }
+          Button("Dismiss suggestion") { model.dismissContinue() }
         }
       }
 
@@ -81,7 +82,7 @@ struct Locations: View {
         Text("Distributed processing")
       } footer: {
         Text(
-          "Claims blobs atomically with .aus-work-<uuid>-<blob> and publishes upscaled PNGs to the sibling '<folder> upscayl' directory."
+          "Claims one batch at a time and publishes upscaled PNGs to the sibling '<folder> upscayl' directory."
         )
       }
 
@@ -94,9 +95,13 @@ struct Locations: View {
       } header: {
         Text("Local Files")
       } footer: {
+        #if os(macOS)
+        Text("Choose your input folder, then click Queue this folder. Output goes alongside it in '<folder> upscayl'.")
+        #else
         Text(
           "Choose a parent folder in On My Device, iCloud Drive, or USB, then browse into your input folder so '<folder> upscayl' can be created alongside it."
         )
+        #endif
       }
 
       if !model.library.recent.isEmpty {
@@ -126,7 +131,10 @@ struct Locations: View {
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
       do { place = try Location.picked(result.get()) } catch { model.problem = error.localizedDescription }
     }
-    .sheet(item: $editing) { server in Connection(server: server).frame(width: 480, height: 540) }
+    .sheet(item: $editing) { server in
+      Connection(server: server)
+        .frame(minWidth: 500, idealWidth: 540, minHeight: 400, idealHeight: 540)
+    }
 
 #endif
     .navigationDestination(
@@ -181,6 +189,11 @@ struct Connection: View {
           if !status.isEmpty { Text(status) }
         }.disabled(busy)
       }
+      #if os(macOS)
+      // The default Mac form clips overflowing rows when share discovery expands the sheet.
+      .formStyle(.grouped)
+      .scrollIndicators(.visible)
+      #endif
       .autocorrectionDisabled()
 #if os(iOS)
       .textInputAutocapitalization(.never)
@@ -266,6 +279,7 @@ struct Browser: View {
   @State private var recovery = ""
   @State private var choosingFolders = false
   @State private var folders = [Location]()
+  @State private var browserSession: Network?
 
   private func queueCandidates(_ entries: [Entry]) -> [Location] {
     entries.compactMap { entry in
@@ -310,7 +324,8 @@ struct Browser: View {
               model.enqueue(location)
             } label: {
               Label("Queue this folder", systemImage: "plus.circle.fill")
-            }
+                .labelStyle(.titleAndIcon)
+            }.buttonStyle(.borderedProminent)
           } else {
             Text(
               "Navigate into a subfolder to queue it so the sibling '<folder> upscayl' output directory can be created."
@@ -329,8 +344,9 @@ struct Browser: View {
                 Button {
                   recovery = entry.name
                 } label: {
-                  VStack(alignment: .leading, spacing: 2) {
-                    Label(entry.name, systemImage: "arrow.counterclockwise.circle")
+                  VStack(alignment: .leading, spacing: 4) {
+                    Label(Worker.claimLabel(entry.name), systemImage: "arrow.counterclockwise.circle")
+                      .fixedSize(horizontal: false, vertical: true)
                     if model.library.lastClaim?.workName == entry.name
                       && model.library.lastClaim?.location.source == location.source
                     {
@@ -357,6 +373,9 @@ struct Browser: View {
     .navigationTitle(location.title)
     .sheet(isPresented: $choosingFolders) {
       FolderSelection(folders: folders)
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 360)
+        #endif
     }
     .toolbar {
       Button {
@@ -393,7 +412,7 @@ struct Browser: View {
       Button("Cancel", role: .cancel) { name = "" }
     }
     .confirmationDialog(
-      "Adopt claimed folder \(recovery)?",
+      "Take over this batch?\n\(Worker.claimLabel(recovery))",
       isPresented: Binding(get: { !recovery.isEmpty }, set: { if !$0 { recovery = "" } }),
       titleVisibility: .visible
     ) {
@@ -405,7 +424,7 @@ struct Browser: View {
       Button("Cancel", role: .cancel) { recovery = "" }
     } message: {
       Text(
-        "Only adopt an .aus-work-* folder after verifying its original worker has completely stopped."
+        "Only take over a batch after verifying its worker has completely stopped."
       )
     }
     .task(id: location.path) {
@@ -418,25 +437,34 @@ struct Browser: View {
     issue = ""
     let loc = location
     let timeout = Int32(model.library.options.networkTimeoutSeconds)
-    let retries = model.library.options.maxRetries
+    let session = browserSession
     do {
-      let result = try await Task.detached { () -> ([Entry], Int, Int) in
-        let (store, currentPath) = try loc.open(timeoutSeconds: timeout, maxRetries: retries)
+      let result = try await Task.detached { () -> ([Entry], Int, Int, Network?) in
+        let store: Storage
+        let currentPath: String
+        if let session {
+          store = session
+          currentPath = try checked(loc.path, smb: true)
+        } else {
+          (store, currentPath) = try loc.open(timeoutSeconds: timeout, maxRetries: 1)
+        }
         let list = try store.list(currentPath).sorted {
           if $0.kind != $1.kind { return $0.kind == .directory }
           return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         let loose = list.filter(\.isSupportedImage).count
         let blobs = list.filter { Worker.isBlobDirectory($0) }.count
-        return (list, loose, blobs)
+        return (list, loose, blobs, store as? Network)
       }.value
       guard !Task.isCancelled, location.path == loc.path else { return }
+      browserSession = result.3
       entries = result.0
       folders = queueCandidates(entries)
       looseImageCount = result.1
       blobCount = result.2
     } catch {
       guard !Task.isCancelled, location.path == loc.path else { return }
+      browserSession = nil
       entries = []
       folders = []
       issue = error.localizedDescription
@@ -476,9 +504,13 @@ private struct FolderSelection: View {
             .accessibilityAddTraits(selection.contains(folder.path) ? .isSelected : [])
           }
         } footer: {
-          Text("Folders run one at a time in the order shown. You can reorder pending folders in Queue.")
+          Text("Each worker runs its folders in queue order. You can reorder pending folders in Queue.")
         }
       }
+      #if os(macOS)
+      .environment(\.defaultMinListRowHeight, 36)
+      .listStyle(.inset)
+      #endif
       .navigationTitle("Select folders")
 #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)

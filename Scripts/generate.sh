@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+Scripts/models.sh
 if [ -f "Engine/Package.swift" ]; then
   python3 - <<'PY'
 from pathlib import Path

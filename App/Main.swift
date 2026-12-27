@@ -76,7 +76,12 @@ struct Root: View {
       case 4: Logs()
       default: Dashboard()
       }
-    }.navigationTitle(sections[n].0)
+    }
+    #if os(macOS)
+    .environment(\.defaultMinListRowHeight, 36)
+    .listStyle(.inset)
+    #endif
+    .navigationTitle(sections[n].0)
   }
 
   var body: some View {
@@ -123,29 +128,14 @@ func duration(_ n: Int) -> String {
   String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
 }
 
-struct ChooseSourceButton: View {
-  @EnvironmentObject var model: Model
-  var body: some View {
-    Button { model.section = 1 } label: {
-      HStack(spacing: 8) {
-        Image(systemName: "folder.badge.plus").accessibilityHidden(true)
-        Text("Choose source")
-      }
-      .frame(maxWidth: .infinity, alignment: .center)
-    }
-    .buttonStyle(.borderedProminent)
-    .frame(maxWidth: .infinity, alignment: .center)
-    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-  }
-}
-
 struct AddFoldersButton: View {
   @EnvironmentObject private var model: Model
 
   var body: some View {
     Button { model.section = 1 } label: {
       Label("Add folders to queue", systemImage: "folder.badge.plus")
-    }
+        .labelStyle(.titleAndIcon)
+    }.buttonStyle(.borderedProminent)
   }
 }
 
@@ -172,7 +162,7 @@ struct Dashboard: View {
     return "\(Int(device.batteryLevel * 100))% · "
       + (state == .charging ? "Charging" : state == .full ? "Full" : "On battery")
 #else
-    return externalPower ? "External power" : "On battery"
+    return model.macPower.label
 #endif
   }
 
@@ -183,7 +173,7 @@ struct Dashboard: View {
           Image(systemName: model.running ? "waveform.path.ecg" : "sparkles.rectangle.stack.fill")
             .font(.title).foregroundStyle(.teal).frame(width: 44)
           VStack(alignment: .leading, spacing: 4) {
-            Text(model.library.options.worker).foregroundStyle(.secondary).font(.subheadline)
+            Text(model.workerName).foregroundStyle(.secondary).font(.subheadline)
             Text(
               model.pausedReason ?? (model.pendingAction.isEmpty ? m.status : model.pendingAction)
             ).font(.title2.bold())
@@ -203,10 +193,23 @@ struct Dashboard: View {
           if let next = pending.first {
             LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
           }
-          AddFoldersButton()
         }
+        AddFoldersButton()
       }
 
+      ForEach(model.slots) { slot in
+        let stats = slot.control.snapshot
+        Section(slot.label + " · " + stats.modelName) {
+          Text(model.library.jobs.first(where: { $0.id == slot.id })?.location.source ?? "")
+          Text(stats.deviceName).font(.caption)
+          ProgressView(value: stats.frameProgress) { Text(stats.status) }
+          LabeledContent("Upscaled", value: String(stats.completed))
+          HStack {
+            Button("Pause") { model.stopWorker(slot.id, .pause) }
+            Button("Stop", role: .destructive) { model.stopWorker(slot.id, .stop) }
+          }.buttonStyle(.bordered).disabled(slot.control.request != .none)
+        }
+      }
       Section {
         ProgressView(value: Double(min(m.publishedPNGs, m.sourceTotal)), total: Double(max(m.sourceTotal, 1))) {
           Text("Overall progress")
@@ -214,8 +217,8 @@ struct Dashboard: View {
           Text("\(m.publishedPNGs) / \(m.sourceTotal)").monospacedDigit()
         }
 
-        if m.blobTotal > 0 {
-          LabeledContent("Current blob", value: "\(m.blobNumber) of \(m.blobTotal)" + (m.currentBlobName.isEmpty ? "" : " (\(m.currentBlobName))"))
+        if m.blobNumber > 0 {
+          LabeledContent("Batch \(m.blobNumber)", value: "\(m.blobCompleted) / \(m.blobFrameTotal) images")
         }
 
         if !m.currentFilename.isEmpty {
@@ -291,7 +294,7 @@ struct Dashboard: View {
       .disabled(!model.pendingAction.isEmpty)
       .confirmationDialog("Stop processing", isPresented: $stopping) {
         Button("Finish current frame") { model.stop(.finishFrame) }
-        Button("Finish current blob") { model.stop(.finishBlob) }
+        Button("Finish current batch") { model.stop(.finishBlob) }
         Button("Stop now", role: .destructive) { model.stop(.stop) }
       }
     } else if let job = model.job, job.state != .completed {
@@ -313,19 +316,17 @@ struct Dashboard: View {
           }.buttonStyle(.bordered)
         }
       }
-    } else if let last = model.library.lastClaim {
+    } else if model.library.continueDismissed != true, let last = model.library.lastClaim {
       VStack(spacing: 8) {
         Button {
           model.continueLastClaim()
         } label: {
-          Label("Continue \(last.workName)", systemImage: "arrow.counterclockwise.circle.fill")
+          Label("Continue · \(Worker.claimLabel(last.workName))", systemImage: "arrow.counterclockwise.circle.fill")
             .frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent)
         Text(last.location.source).font(.caption).foregroundStyle(.secondary)
-        ChooseSourceButton()
+        Button("Dismiss suggestion") { model.dismissContinue() }
       }
-    } else {
-      ChooseSourceButton()
     }
   }
 }
