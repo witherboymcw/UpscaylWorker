@@ -14,7 +14,7 @@ struct ActiveClaimRecord: Codable, Equatable {
   enum State: String, Codable {
     case claiming   // Persisted BEFORE remote rename
     case claimed    // Confirmed owned on remote
-    case releasing  // Persisted BEFORE releasing back to blob_XXX
+    case releasing  // Persisted BEFORE returning remaining inputs individually
   }
   let blobName: String
   let workName: String

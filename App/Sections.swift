@@ -101,24 +101,27 @@ struct QueueView: View {
 
   @ViewBuilder
   private func jobRow(_ job: Job) -> some View {
-    NavigationLink {
-      Results(job: job)
-    } label: {
-      VStack(alignment: .leading, spacing: 5) {
-        Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
-        Text(job.location.source).font(.headline)
-        Text(
-          job.location.title
-            + " · \(model.slots.first(where: { $0.id == job.id })?.control.snapshot.completed ?? job.count) upscaled"
-        ).foregroundStyle(.secondary)
-        if let adoption = job.adoption { Text("Recovery · " + Worker.claimLabel(adoption)).font(.caption) }
-        if let issue = job.issue {
-          Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+    HStack {
+      NavigationLink {
+        Results(job: job)
+      } label: {
+        VStack(alignment: .leading, spacing: 5) {
+          Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
+          Text(job.location.source).font(.headline)
+          Text(
+            job.location.title
+              + " · \(model.slots.first(where: { $0.id == job.id })?.control.snapshot.completed ?? job.count) upscaled"
+          ).foregroundStyle(.secondary)
+          if let adoption = job.adoption { Text("Recovery · " + Worker.claimLabel(adoption)).font(.caption) }
+          if let issue = job.issue {
+            Text(issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+          }
         }
+        #if os(macOS)
+        .padding(.vertical, 6)
+        #endif
       }
-      #if os(macOS)
-      .padding(.vertical, 6)
-      #endif
+      JobAction(job: job)
     }
     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
       if job.state != .active {
@@ -133,13 +136,55 @@ struct QueueView: View {
   }
 }
 
+/// Inactive jobs are archived locally. Active jobs use the worker's safe stop path.
+struct JobAction: View {
+  @EnvironmentObject private var model: Model
+  let job: Job
+  var onClear: () -> Void = {}
+  @State private var confirming = false
+
+  var body: some View {
+    if job.state == .active {
+      Button("Cancel", role: .destructive) { confirming = true }
+        .buttonStyle(.bordered)
+        .disabled(model.slots.first(where: { $0.id == job.id })?.control.request == .stop)
+        .confirmationDialog("Stop this job?", isPresented: $confirming, titleVisibility: .visible) {
+          Button("Stop job", role: .destructive) {
+            model.stopWorker(job.id, .stop)
+          }
+          Button("Keep running", role: .cancel) {}
+        } message: {
+          Text("The worker will stop at a safe checkpoint. You can resume the job from Queue.")
+        }
+    } else {
+      Button {
+        model.clearTasks(job.id)
+        onClear()
+      } label: {
+        Label("Clear", systemImage: "archivebox").labelStyle(.titleAndIcon)
+      }
+      .buttonStyle(.bordered)
+      .help("Move to Cleared Tasks without deleting files")
+    }
+  }
+}
+
 struct Results: View {
+  @EnvironmentObject private var model: Model
+  @Environment(\.dismiss) private var dismiss
   let job: Job
   @State private var files = [FrameResultRecord]()
   @State private var claimFolder = ""
 
   var body: some View {
     List {
+      if let current = model.library.queued.first(where: { $0.id == job.id }) {
+        HStack {
+          Text(current.state.rawValue.capitalized)
+          Spacer()
+          JobAction(job: current) { dismiss() }
+        }
+      }
       if !claimFolder.isEmpty { LabeledContent("Active claim", value: claimFolder) }
       if files.isEmpty { Text("No completed frames recorded yet.").foregroundStyle(.secondary) }
       ForEach(files) { r in
@@ -217,11 +262,7 @@ struct SettingsView: View {
       }
 
       Section {
-        Picker("Scale", selection: o.scale) {
-          Text("2x").tag(2)
-          Text("4x").tag(4)
-        }
-        .pickerStyle(.segmented)
+        OutputSizeSettings(options: o)
 
         if model.library.options.usesCoreMLGPU {
           Text("GPU and ANE use the selected Core ML model with 512 px tiles.")
@@ -270,12 +311,12 @@ struct SettingsView: View {
 
       Section {
         Stepper("Batch size · \(o.blobSize.wrappedValue)", value: o.blobSize, in: 1...500)
-        Toggle("Prefetch next compressed frame", isOn: o.prefetchOneFrame)
+        Toggle("Prefetch next Core ML tile", isOn: o.prefetchOneFrame)
         Toggle("Read back and verify uploads", isOn: o.verifyTransfers)
       } header: {
         Text("Workload & Batches")
       } footer: {
-        Text("This worker claims up to this many loose images at a time. Other workers can claim the rest. Existing blobs stay intact.")
+        Text("Each batch reserves loose images. Prefetch starts one tile of the next frame during CPU processing on devices with at least 4 GB of memory.")
       }
 
       Section("Network & Retries") {
@@ -306,6 +347,12 @@ struct SettingsView: View {
       }
 
       Section("Diagnostics") {
+        #if os(iOS)
+        LabeledContent("Background GPU device support",
+          value: ContinuedProcessing.supportsBackgroundGPU ? "Reported" : "Unavailable")
+        Text("iPadOS or iOS must report GPU support, and the signed app also needs Background GPU Access.")
+          .font(.caption).foregroundStyle(.secondary)
+        #endif
         Toggle("Log each claim", isOn: o.verbose)
         NavigationLink("Third-party licenses") { Licenses() }
       }
@@ -335,6 +382,7 @@ struct Licenses: View {
 }
 
 struct Logs: View {
+  @State private var confirmClearLogs = false
   @EnvironmentObject var model: Model
   var body: some View {
     List {
@@ -346,9 +394,51 @@ struct Logs: View {
           #endif
       }
     }.toolbar {
+      Button("Clear logs") { confirmClearLogs = true }
+        .disabled(model.library.events.isEmpty)
+        .confirmationDialog("Clear all log entries?", isPresented: $confirmClearLogs, titleVisibility: .visible) {
+          Button("Clear logs", role: .destructive) { model.clearLogs() }
+          Button("Cancel", role: .cancel) {}
+        }
       ShareLink(item: model.library.events.joined(separator: "\n")) {
         Label("Export", systemImage: "square.and.arrow.up")
       }
+    }
+  }
+}
+
+private struct OutputSizeSettings: View {
+  @Binding var options: Options
+  var body: some View {
+    Picker("Output size", selection: $options.outputPreset) {
+      ForEach(OutputPreset.allCases, id: \.self) { preset in
+        Text(preset.rawValue).tag(preset)
+      }
+    }
+    if let target = Binding($options.target) {
+      if options.outputPreset == .custom {
+        dimension("Width", target.width)
+        dimension("Height", target.height)
+        Toggle("Preserve aspect ratio", isOn: target.preserveAspect)
+      }
+      Text(target.wrappedValue.preserveAspect
+        ? "Fit within \(target.wrappedValue.width) × \(target.wrappedValue.height) without cropping or stretching."
+        : "Exact dimensions can stretch the image.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    Text("Lanczos 3 reduces the model’s 4× output to the selected size. Maximum 4× and 80 MP. Use a fresh folder when changing size.")
+      .font(.caption).foregroundStyle(.secondary)
+  }
+
+  private func dimension(_ label: String, _ value: Binding<Int>) -> some View {
+    LabeledContent(label) {
+      TextField("Pixels", value: value, format: .number.grouping(.never))
+        .multilineTextAlignment(.trailing)
+        .frame(maxWidth: 130)
+        #if os(iOS)
+        .keyboardType(.numberPad)
+        #endif
+      Text("px").foregroundStyle(.secondary)
     }
   }
 }

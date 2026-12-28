@@ -129,7 +129,7 @@ struct Locations: View {
     .sheet(item: $editing) { server in Connection(server: server) }
 #else
     .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-      do { place = try Location.picked(result.get()) } catch { model.problem = error.localizedDescription }
+      do { place = try Location.picked(result.get()) } catch CocoaError.userCancelled { return } catch { model.problem = error.localizedDescription }
     }
     .sheet(item: $editing) { server in
       Connection(server: server)
@@ -271,7 +271,6 @@ struct Browser: View {
   @State var location: Location
   @State private var entries = [Entry]()
   @State private var looseImageCount = 0
-  @State private var blobCount = 0
   @State private var loading = true
   @State private var issue = ""
   @State private var create = false
@@ -284,7 +283,7 @@ struct Browser: View {
   private func queueCandidates(_ entries: [Entry]) -> [Location] {
     entries.compactMap { entry in
       guard entry.kind == .directory, !Worker.isWorkDirectory(entry.name),
-        !entry.name.hasPrefix(".aus-"), entry.name != "done",
+        !entry.name.hasPrefix(".aus-"), !entry.name.hasPrefix("blob_"), entry.name != "done",
         !entry.name.hasSuffix(" upscayl")
       else { return nil }
       var child = location
@@ -317,7 +316,6 @@ struct Browser: View {
               Label("Select folders to queue", systemImage: "folder.badge.plus")
             }
           }
-          LabeledContent("Blobs", value: String(blobCount))
           LabeledContent("Loose images", value: String(looseImageCount))
           if location.hasParentForSiblingOutput {
             Button {
@@ -439,7 +437,7 @@ struct Browser: View {
     let timeout = Int32(model.library.options.networkTimeoutSeconds)
     let session = browserSession
     do {
-      let result = try await Task.detached { () -> ([Entry], Int, Int, Network?) in
+      let result = try await Task.detached { () -> ([Entry], Int, Network?) in
         let store: Storage
         let currentPath: String
         if let session {
@@ -453,15 +451,13 @@ struct Browser: View {
           return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         let loose = list.filter(\.isSupportedImage).count
-        let blobs = list.filter { Worker.isBlobDirectory($0) }.count
-        return (list, loose, blobs, store as? Network)
+        return (list, loose, store as? Network)
       }.value
       guard !Task.isCancelled, location.path == loc.path else { return }
-      browserSession = result.3
+      browserSession = result.2
       entries = result.0
       folders = queueCandidates(entries)
       looseImageCount = result.1
-      blobCount = result.2
     } catch {
       guard !Task.isCancelled, location.path == loc.path else { return }
       browserSession = nil

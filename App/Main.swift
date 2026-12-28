@@ -128,14 +128,31 @@ func duration(_ n: Int) -> String {
   String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
 }
 
+struct ChooseSourceButton: View {
+  @EnvironmentObject var model: Model
+  var body: some View {
+    Button { model.section = 1 } label: {
+      HStack(spacing: 8) {
+        Image(systemName: "folder.badge.plus").accessibilityHidden(true)
+        Text("Choose source")
+      }
+      .frame(maxWidth: .infinity, alignment: .center)
+    }
+    .buttonStyle(.borderedProminent)
+    .frame(maxWidth: .infinity, alignment: .center)
+    #if os(iOS)
+    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+    #endif
+  }
+}
+
 struct AddFoldersButton: View {
   @EnvironmentObject private var model: Model
 
   var body: some View {
     Button { model.section = 1 } label: {
       Label("Add folders to queue", systemImage: "folder.badge.plus")
-        .labelStyle(.titleAndIcon)
-    }.buttonStyle(.borderedProminent)
+    }
   }
 }
 
@@ -166,35 +183,66 @@ struct Dashboard: View {
 #endif
   }
 
+  private var workerStatus: some View {
+    HStack {
+      Image(systemName: model.running ? "waveform.path.ecg" : "square.stack.3d.up.fill")
+        .font(.title).foregroundStyle(.teal).frame(width: 44)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(model.workerName).foregroundStyle(.secondary).font(.subheadline)
+        Text(
+          model.dashboardStatus
+        ).font(.title2.bold())
+      }
+    }
+  }
+
+  private var workerPanel: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      workerStatus
+      Divider()
+      if let job = model.job {
+        LabeledContent("Location", value: job.location.title)
+        LabeledContent("Source", value: job.location.source)
+        if let issue = job.issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
+      } else {
+        Text("Choose a folder of images to start upscaling.").foregroundStyle(.secondary)
+      }
+      Divider()
+      controls
+      if model.running {
+        let pending = model.library.queued.filter { $0.state == .pending }
+        if let next = pending.first {
+          LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
+        }
+        AddFoldersButton().buttonStyle(.borderedProminent)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var deviceReadings: some View {
+    VStack(spacing: 10) {
+      LabeledContent("Memory", value: bytes(model.memory))
+      Divider()
+      LabeledContent("Thermal state", value: thermal)
+      Divider()
+      LabeledContent("Battery", value: battery)
+    }
+    .monospacedDigit()
+  }
+
+  private var dashboardHeader: some View {
+    HStack(alignment: .center, spacing: 24) {
+      workerPanel
+      deviceReadings.frame(maxWidth: 340)
+    }
+    .padding(.vertical, 6)
+  }
+
   var body: some View {
     List {
       Section {
-        HStack {
-          Image(systemName: model.running ? "waveform.path.ecg" : "sparkles.rectangle.stack.fill")
-            .font(.title).foregroundStyle(.teal).frame(width: 44)
-          VStack(alignment: .leading, spacing: 4) {
-            Text(model.workerName).foregroundStyle(.secondary).font(.subheadline)
-            Text(
-              model.pausedReason ?? (model.pendingAction.isEmpty ? m.status : model.pendingAction)
-            ).font(.title2.bold())
-          }
-        }.padding(.vertical, 6)
-
-        if let job = model.job {
-          LabeledContent("Server", value: job.location.title)
-          LabeledContent("Folder", value: job.location.source)
-          if let issue = job.issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
-        } else {
-          Text("Choose a folder of images or blobs to start upscaling.").foregroundStyle(.secondary)
-        }
-        controls
-        if model.running {
-          let pending = model.library.queued.filter { $0.state == .pending }
-          if let next = pending.first {
-            LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
-          }
-        }
-        AddFoldersButton()
+        dashboardHeader
       }
 
       ForEach(model.slots) { slot in
@@ -204,22 +252,34 @@ struct Dashboard: View {
           Text(stats.deviceName).font(.caption)
           ProgressView(value: stats.frameProgress) { Text(stats.status) }
           LabeledContent("Upscaled", value: String(stats.completed))
+          if stats.secondsPerFrame > 0 {
+            LabeledContent("Average", value: String(format: "%.2f s/frame · %.1f frames/h",
+              stats.secondsPerFrame, stats.framesPerHour))
+          }
           HStack {
             Button("Pause") { model.stopWorker(slot.id, .pause) }
-            Button("Stop", role: .destructive) { model.stopWorker(slot.id, .stop) }
-          }.buttonStyle(.bordered).disabled(slot.control.request != .none)
+            if let active = model.library.queued.first(where: { $0.id == slot.id }) {
+              JobAction(job: active)
+            }
+          }.buttonStyle(.bordered).disabled(slot.control.request == .pause || slot.control.request == .stop)
         }
       }
-      Section {
+      Section("Progress") {
         ProgressView(value: Double(min(m.publishedPNGs, m.sourceTotal)), total: Double(max(m.sourceTotal, 1))) {
-          Text("Overall progress")
+          Text("Processed")
         } currentValueLabel: {
           Text("\(m.publishedPNGs) / \(m.sourceTotal)").monospacedDigit()
         }
 
         if m.blobNumber > 0 {
-          LabeledContent("Batch \(m.blobNumber)", value: "\(m.blobCompleted) / \(m.blobFrameTotal) images")
+          Text("Batch \(m.blobNumber)").font(.caption.monospaced())
         }
+
+        ProgressView(value: Double(m.blobCompleted), total: Double(max(m.blobFrameTotal, m.blobCompleted, 1))) {
+          Text("Batch upscaled")
+        } currentValueLabel: {
+          Text("\(m.blobCompleted) / \(m.blobFrameTotal)").monospacedDigit()
+        }.tint(.teal)
 
         if !m.currentFilename.isEmpty {
           ProgressView(value: m.frameProgress, total: 1.0) {
@@ -229,28 +289,22 @@ struct Dashboard: View {
           }.tint(.teal)
         }
 
-        LabeledContent("Published PNGs", value: "\(m.publishedPNGs)")
-        LabeledContent("Remaining", value: "\(max(0, m.sourceTotal - m.publishedPNGs))")
-        LabeledContent("Skipped (claimed elsewhere)", value: "\(m.skipped)")
+        LabeledContent("Pending", value: "\(max(0, m.sourceTotal - m.publishedPNGs))")
+        LabeledContent("Upscaled by this device", value: "\(m.completed)")
         LabeledContent("Failed", value: "\(m.failed)")
-      } header: {
-        Text("Progress")
-      } footer: {
-        Text("Published PNGs in the upscayl folder out of the original source images, including claimed and archived frames.")
       }
 
       Section("Performance") {
-        let avgSeconds = Double(model.elapsed) / Double(max(1, m.completed))
-        let framesPerHour = m.completed > 0 ? 3600.0 * Double(m.completed) / Double(max(1, model.elapsed)) : 0
+        let avgSeconds = m.secondsPerFrame
         LabeledContent("Elapsed", value: duration(model.elapsed))
         LabeledContent(
           "Estimated remaining",
-          value: m.completed > 0 && m.remaining > 0
+          value: avgSeconds > 0 && m.remaining > 0
             ? duration(Int(avgSeconds * Double(m.remaining))) : "—")
         LabeledContent(
           "Average per frame",
-          value: m.completed > 0 ? String(format: "%.2f s", avgSeconds) : "—")
-        LabeledContent("Frames per hour", value: String(format: "%.1f", framesPerHour))
+          value: avgSeconds > 0 ? String(format: "%.2f s", avgSeconds) : "—")
+        LabeledContent("Frames per hour", value: avgSeconds > 0 ? String(format: "%.1f", m.framesPerHour) : "—")
         LabeledContent("Download", value: bytes(model.down) + "/s")
         LabeledContent("Upload", value: bytes(model.up) + "/s")
       }
@@ -259,15 +313,10 @@ struct Dashboard: View {
         LabeledContent("Backend", value: m.backendName)
         LabeledContent("Device", value: m.deviceName)
         LabeledContent("Model", value: m.modelName)
-        LabeledContent("Scale", value: "\(m.scale)x")
+        LabeledContent("Output", value: m.outputLabel ?? "\(m.scale)×")
         LabeledContent("Tile size", value: m.tileSize == 0 ? "Auto" : "\(m.tileSize)")
       }
 
-      Section("Device") {
-        LabeledContent("Memory", value: bytes(model.memory))
-        LabeledContent("Thermal state", value: thermal)
-        LabeledContent("Battery", value: battery)
-      }
     }
 #if os(iOS)
     .listStyle(.insetGrouped)
@@ -288,7 +337,7 @@ struct Dashboard: View {
         Button(role: .destructive) {
           stopping = true
         } label: {
-          Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
+          Label(model.slots.count > 1 ? "Stop all" : "Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
         }.buttonStyle(.bordered)
       }
       .disabled(!model.pendingAction.isEmpty)
@@ -296,25 +345,21 @@ struct Dashboard: View {
         Button("Finish current frame") { model.stop(.finishFrame) }
         Button("Finish current batch") { model.stop(.finishBlob) }
         Button("Stop now", role: .destructive) { model.stop(.stop) }
+        Button("Cancel", role: .cancel) {}
       }
-    } else if let job = model.job, job.state != .completed {
+    } else if let job = model.job {
       HStack {
-        Button {
-          model.start(job.id)
-        } label: {
-          Label(
-            job.state == .pending ? "Start" : job.state == .failed ? "Retry" : "Resume",
-            systemImage: "play.fill"
-          ).frame(maxWidth: .infinity)
-        }.buttonStyle(.borderedProminent)
-
-        if job.state == .paused || job.state == .failed {
-          Button(role: .destructive) {
-            model.clearTasks(job.id)
+        if job.state != .completed {
+          Button {
+            model.start(job.id)
           } label: {
-            Label("Clear", systemImage: "archivebox")
-          }.buttonStyle(.bordered)
+            Label(
+              job.state == .pending ? "Start" : job.state == .failed ? "Retry" : "Resume",
+              systemImage: "play.fill"
+            ).frame(maxWidth: .infinity)
+          }.buttonStyle(.borderedProminent)
         }
+        JobAction(job: job)
       }
     } else if model.library.continueDismissed != true, let last = model.library.lastClaim {
       VStack(spacing: 8) {
@@ -326,7 +371,10 @@ struct Dashboard: View {
         }.buttonStyle(.borderedProminent)
         Text(last.location.source).font(.caption).foregroundStyle(.secondary)
         Button("Dismiss suggestion") { model.dismissContinue() }
+        ChooseSourceButton()
       }
+    } else {
+      ChooseSourceButton()
     }
   }
 }

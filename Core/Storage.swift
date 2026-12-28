@@ -175,7 +175,7 @@ final class Disk: Storage, @unchecked Sendable {
     do {
       names = try FileManager.default.contentsOfDirectory(atPath: url(path).path)
     } catch CocoaError.fileReadNoSuchFile {
-      // A competing worker can claim a blob between the stat and the listing.
+      // A competing worker can rename a batch between the stat and the listing.
       throw IOFailure(code: ENOENT, path: path)
     }
     return try names.compactMap {

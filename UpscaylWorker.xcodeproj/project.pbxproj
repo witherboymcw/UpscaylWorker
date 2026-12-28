@@ -36,9 +36,11 @@
 		4768A11F9C3C9B4882D41EA3 /* Browser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91944EE74FA882F337D6092 /* Browser.swift */; };
 		4B8F961ACF78F17670C6A011 /* smb2-cmd-flush.c in Sources */ = {isa = PBXBuildFile; fileRef = DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */; };
 		4BAD3317D2E0D7ECF4108094 /* ntlmssp.c in Sources */ = {isa = PBXBuildFile; fileRef = E9F926D643BE60F4FDE0AD96 /* ntlmssp.c */; };
+		54328C534D5D0D346023EDE2 /* WorkerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F85BDF3EC9BF46169D67B70 /* WorkerWidget.swift */; };
 		567A32FF391A4CDA1C37535D /* smb2-cmd-session-setup.c in Sources */ = {isa = PBXBuildFile; fileRef = 50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */; };
 		57132CA7D8D4D89606616707 /* SMBTransport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 5C551396942A5762BBD84711 /* SMBTransport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5E76455C24539FCE13DA2536 /* Options.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1AD2067CD82CB7644B46663 /* Options.swift */; };
+		5F2E08DD3641E4EAEFE5C083 /* WorkerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA26520A1A6F435E13600D9 /* WorkerAttributes.swift */; };
 		60D257C206851E1815DE465F /* usha.c in Sources */ = {isa = PBXBuildFile; fileRef = 972F4997D78F2EA50BDC3AAD /* usha.c */; };
 		6961D9E28A749EBBF7DDA995 /* aes-armv8.c in Sources */ = {isa = PBXBuildFile; fileRef = D305BCB9A0290109C7619600 /* aes-armv8.c */; };
 		697308D7125FE3FFD22CBD15 /* RealESRGAN_general_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = C6BCCDEA7456A2CC2D5B6B4F /* RealESRGAN_general_522_fp16.mlpackage */; };
@@ -48,6 +50,8 @@
 		6EE72FB504C736151BB03900 /* FrameGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05CB6D02B0A26685218000AB /* FrameGate.swift */; };
 		6F7507815A5244090EB0610B /* aes_apple.c in Sources */ = {isa = PBXBuildFile; fileRef = C4C71D2076BECC78F65E15E6 /* aes_apple.c */; };
 		7214857D431FAAE237FA5EDE /* smb2-cmd-tree-connect.c in Sources */ = {isa = PBXBuildFile; fileRef = 30C8066616FB95702A53C6A1 /* smb2-cmd-tree-connect.c */; };
+		73DA47BD5D1B1E1DE6A18820 /* WorkerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA26520A1A6F435E13600D9 /* WorkerAttributes.swift */; };
+		760FD618294220D36DA1F12B /* OutputSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C20B1535131FAB30D53A97D /* OutputSize.swift */; };
 		7C963F29B6E594FAB4E7629F /* errors.c in Sources */ = {isa = PBXBuildFile; fileRef = 3722D8CBD25857E8283D8BFB /* errors.c */; };
 		83D7A5BEE7BAD11F0D66F169 /* RealESRGAN_animevideo_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 27FE207A410DB63F72DE2D7C /* RealESRGAN_animevideo_522_fp16.mlpackage */; };
 		88666830337523C28F3F6B05 /* smbdirect.c in Sources */ = {isa = PBXBuildFile; fileRef = 2DE73F6B3645DFB1DEB77BBF /* smbdirect.c */; };
@@ -73,13 +77,16 @@
 		C51E1F7DDEEB9D36CB84CD9B /* aes.c in Sources */ = {isa = PBXBuildFile; fileRef = F1D8EFE3CF2E608B0A6E3013 /* aes.c */; };
 		C81A89ACB52FD2BC07F18162 /* compat.c in Sources */ = {isa = PBXBuildFile; fileRef = 53AACD424794CCAA3D6772DC /* compat.c */; };
 		C8C049D411B9C1A0BA1A0748 /* socket.c in Sources */ = {isa = PBXBuildFile; fileRef = 8DA65980F10A7557ADE3628A /* socket.c */; };
+		C94BB274537A5101DD0D0C97 /* Lanczos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D35EFDD2E523D65B65AA509 /* Lanczos.swift */; };
 		CA4B6A1D04C3D4E17C8702E8 /* RealESRGAN_anime_6B_522_fp16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = DF90CD763CA1BE7005F047C4 /* RealESRGAN_anime_6B_522_fp16.mlpackage */; };
 		CAEC714B37B144539DCE2F54 /* smb2-cmd-create.c in Sources */ = {isa = PBXBuildFile; fileRef = DD743E164151D952B3F420DC /* smb2-cmd-create.c */; };
 		CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776D428702298C79B265C646 /* Inference.swift */; };
 		CBCCE1E8CE5325C21BB98A5C /* smb2-data-reparse-point.c in Sources */ = {isa = PBXBuildFile; fileRef = B2B1957DA18AECD2315948E2 /* smb2-data-reparse-point.c */; };
 		CC0A31F9E5AF5CEE2D18D7FD /* libsmb2.c in Sources */ = {isa = PBXBuildFile; fileRef = C5A52FFB17C8386863BD624C /* libsmb2.c */; };
 		CCD59FBCEE14C592DB03ADF9 /* smb2-cmd-echo.c in Sources */ = {isa = PBXBuildFile; fileRef = 128F52ABB815DEC3A172575D /* smb2-cmd-echo.c */; };
+		CEF0B113CA8B609A0AFCB489 /* WorkerLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DB41B7AC3067AE541330C6E1 /* WorkerLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CF57F4034DDA747A7C2B0129 /* ContinuedProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FECC999C5E40731E5D6D707 /* ContinuedProcessing.swift */; };
+		D11FDB2C1862CBCFF7253077 /* WorkerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BB48C971B4D2498F3DE8E30 /* WorkerActivity.swift */; };
 		D728E868090E421A8160B72B /* krb5-wrapper.c in Sources */ = {isa = PBXBuildFile; fileRef = D7E87C92C1EA5F9C35D827B1 /* krb5-wrapper.c */; };
 		DA3C3905E6FD831FD8C64031 /* Network.swift in Sources */ = {isa = PBXBuildFile; fileRef = E11306CC46B26C5C74FB56B7 /* Network.swift */; };
 		E86679A089BF9E2AE545EAB7 /* unicode.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F79884D30F57C9E7E15D98D /* unicode.c */; };
@@ -90,6 +97,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		303C120B8187456CDB96562E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E8A216441092A02CAEC0F3FA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 94844AF52037891128816DB0;
+			remoteInfo = WorkerLive;
+		};
 		D60E6DD00B73EE4143720BEE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E8A216441092A02CAEC0F3FA /* Project object */;
@@ -111,6 +125,17 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AF09873FAFF3B1E22E7C2F73 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CEF0B113CA8B609A0AFCB489 /* WorkerLive.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -124,8 +149,12 @@
 		13ED2FD2A173A92BDA5875F7 /* Locations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locations.swift; sourceTree = "<group>"; };
 		1653515A29DF193B0B468108 /* smb2-cmd-cancel.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-cancel.c"; sourceTree = "<group>"; };
 		196930DF3BDC38486D5F952C /* smb2-cmd-set-info.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-set-info.c"; sourceTree = "<group>"; };
+		1BA7729AF9FBB94D8813E453 /* WorkerLive.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WorkerLive.entitlements; sourceTree = "<group>"; };
+		1CA26520A1A6F435E13600D9 /* WorkerAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerAttributes.swift; sourceTree = "<group>"; };
+		1F85BDF3EC9BF46169D67B70 /* WorkerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerWidget.swift; sourceTree = "<group>"; };
 		25A73B708A6467B4FC29B0AD /* hmac-md5.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "hmac-md5.c"; sourceTree = "<group>"; };
 		25F50FB535958D647A2EE455 /* Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Worker.swift; sourceTree = "<group>"; };
+		269D9D6F568D068BFE3822C9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2716457D22540EBE0AE0EA51 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		27FE207A410DB63F72DE2D7C /* RealESRGAN_animevideo_522_fp16.mlpackage */ = {isa = PBXFileReference; path = RealESRGAN_animevideo_522_fp16.mlpackage; sourceTree = "<group>"; };
 		2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdParty.txt; sourceTree = "<group>"; };
@@ -135,10 +164,13 @@
 		3722D8CBD25857E8283D8BFB /* errors.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = errors.c; sourceTree = "<group>"; };
 		39555C03B306737EA8E08C21 /* hmac.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = hmac.c; sourceTree = "<group>"; };
 		3AA02BEEDCC8E93455C98E90 /* smb2-cmd-error.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-error.c"; sourceTree = "<group>"; };
+		3BB48C971B4D2498F3DE8E30 /* WorkerActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkerActivity.swift; sourceTree = "<group>"; };
 		3C4E59E80A1673AC0D4BFFE0 /* smb2-cmd-lock.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-lock.c"; sourceTree = "<group>"; };
 		3F79884D30F57C9E7E15D98D /* unicode.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = unicode.c; sourceTree = "<group>"; };
 		419C87AAD0273CEBB9B58D39 /* CoreMLInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreMLInference.swift; sourceTree = "<group>"; };
 		4376CA75C9A9FBEE9A58B419 /* aes128ccm.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = aes128ccm.c; sourceTree = "<group>"; };
+		4C20B1535131FAB30D53A97D /* OutputSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputSize.swift; sourceTree = "<group>"; };
+		4D35EFDD2E523D65B65AA509 /* Lanczos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lanczos.swift; sourceTree = "<group>"; };
 		50C1A6ACF43592F75A285772 /* smb2-cmd-session-setup.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-session-setup.c"; sourceTree = "<group>"; };
 		538D5033841CF59AACE9D2D0 /* quic.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = quic.c; sourceTree = "<group>"; };
 		53AACD424794CCAA3D6772DC /* compat.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = compat.c; sourceTree = "<group>"; };
@@ -186,6 +218,7 @@
 		D305BCB9A0290109C7619600 /* aes-armv8.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "aes-armv8.c"; sourceTree = "<group>"; };
 		D6D86A1E2CC4FF58E31332BF /* smb2-cmd-close.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-close.c"; sourceTree = "<group>"; };
 		D7E87C92C1EA5F9C35D827B1 /* krb5-wrapper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "krb5-wrapper.c"; sourceTree = "<group>"; };
+		DB41B7AC3067AE541330C6E1 /* WorkerLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = WorkerLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD60BB94F2EFC1A44E1D64AC /* smb2-cmd-flush.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-flush.c"; sourceTree = "<group>"; };
 		DD743E164151D952B3F420DC /* smb2-cmd-create.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "smb2-cmd-create.c"; sourceTree = "<group>"; };
 		DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = UpscaylWorker.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -217,6 +250,7 @@
 			children = (
 				5C551396942A5762BBD84711 /* SMBTransport.framework */,
 				DDBAB4148F003CF7082B5868 /* UpscaylWorker.app */,
+				DB41B7AC3067AE541330C6E1 /* WorkerLive.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -227,6 +261,7 @@
 				2C999D6B6B11CF9A2B5F3DFF /* ThirdParty.txt */,
 				60361F2E74B7F3F813A7CBD7 /* App */,
 				C5E37E4405191E3AEADB4043 /* Core */,
+				B078F83EA5DA89635F3A10AF /* LiveActivity */,
 				C9B58830C331779F524B745A /* Models */,
 				6FC3D514FAF4982D8714ED9C /* Packages */,
 				B689A581DFBC6C01FCA7AEE1 /* SMB */,
@@ -247,6 +282,8 @@
 				85D5C8828A4529BF4A404DFD /* Model.swift */,
 				66AEB2DD430DF84ECDEDAE4D /* Sections.swift */,
 				5CA46672649E90B5EBC45B5F /* UpscaylWorker.entitlements */,
+				3BB48C971B4D2498F3DE8E30 /* WorkerActivity.swift */,
+				1CA26520A1A6F435E13600D9 /* WorkerAttributes.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -257,6 +294,16 @@
 				07AC68386791692157A2AC5A /* Engine */,
 			);
 			name = Packages;
+			sourceTree = "<group>";
+		};
+		B078F83EA5DA89635F3A10AF /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				269D9D6F568D068BFE3822C9 /* Info.plist */,
+				1BA7729AF9FBB94D8813E453 /* WorkerLive.entitlements */,
+				1F85BDF3EC9BF46169D67B70 /* WorkerWidget.swift */,
+			);
+			path = LiveActivity;
 			sourceTree = "<group>";
 		};
 		B689A581DFBC6C01FCA7AEE1 /* SMB */ = {
@@ -274,8 +321,10 @@
 				05CB6D02B0A26685218000AB /* FrameGate.swift */,
 				776D428702298C79B265C646 /* Inference.swift */,
 				754186472424546C29020916 /* Journal.swift */,
+				4D35EFDD2E523D65B65AA509 /* Lanczos.swift */,
 				E11306CC46B26C5C74FB56B7 /* Network.swift */,
 				D1AD2067CD82CB7644B46663 /* Options.swift */,
+				4C20B1535131FAB30D53A97D /* OutputSize.swift */,
 				CD2938441790D4EC70C54968 /* SMB.h */,
 				7BEB8AD7C01A5BAF158584D7 /* Storage.swift */,
 				25F50FB535958D647A2EE455 /* Worker.swift */,
@@ -377,6 +426,23 @@
 			productReference = 5C551396942A5762BBD84711 /* SMBTransport.framework */;
 			productType = "com.apple.product-type.framework";
 		};
+		94844AF52037891128816DB0 /* WorkerLive */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1816D932858D20312108CF1 /* Build configuration list for PBXNativeTarget "WorkerLive" */;
+			buildPhases = (
+				10253AA471E2B6DFB6F37E3F /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WorkerLive;
+			packageProductDependencies = (
+			);
+			productName = WorkerLive;
+			productReference = DB41B7AC3067AE541330C6E1 /* WorkerLive.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		FD3C63C50090A4EFECBA449F /* UpscaylWorker */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0749CE8A07FE06104D3AFE4A /* Build configuration list for PBXNativeTarget "UpscaylWorker" */;
@@ -384,11 +450,13 @@
 				CDFCD9D1CA9513FE1EC14183 /* Sources */,
 				C275948F7B1DDF536179C5B2 /* Resources */,
 				F92F55C028E2B934A7E95384 /* Frameworks */,
+				AF09873FAFF3B1E22E7C2F73 /* Embed Foundation Extensions */,
 				2733E314597325A7BE1C6413 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				4075D1BC04F9624872CD314A /* PBXTargetDependency */,
 				36ECFD9140BEA8B2E02AB87E /* PBXTargetDependency */,
 			);
 			name = UpscaylWorker;
@@ -408,6 +476,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					94844AF52037891128816DB0 = {
+						ProvisioningStyle = Automatic;
+					};
 					FD3C63C50090A4EFECBA449F = {
 						ProvisioningStyle = Automatic;
 					};
@@ -430,6 +501,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				94844AF52037891128816DB0 /* WorkerLive */,
 				7BF6D992DACBC2E9DE3EC4A3 /* SMBTransport */,
 				FD3C63C50090A4EFECBA449F /* UpscaylWorker */,
 			);
@@ -449,6 +521,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		10253AA471E2B6DFB6F37E3F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F2E08DD3641E4EAEFE5C083 /* WorkerAttributes.swift in Sources */,
+				54328C534D5D0D346023EDE2 /* WorkerWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CDFCD9D1CA9513FE1EC14183 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -460,11 +541,13 @@
 				6EE72FB504C736151BB03900 /* FrameGate.swift in Sources */,
 				CBC412DD31E7B2A608BB0D66 /* Inference.swift in Sources */,
 				C4D6D90D3DBB33F4810819D5 /* Journal.swift in Sources */,
+				C94BB274537A5101DD0D0C97 /* Lanczos.swift in Sources */,
 				01AEE2BC31ADA115379296C1 /* Locations.swift in Sources */,
 				B063BC6FD803E4D97E8A1A7D /* Main.swift in Sources */,
 				8D64C227387B859D62A90099 /* Model.swift in Sources */,
 				DA3C3905E6FD831FD8C64031 /* Network.swift in Sources */,
 				5E76455C24539FCE13DA2536 /* Options.swift in Sources */,
+				760FD618294220D36DA1F12B /* OutputSize.swift in Sources */,
 				CA4B6A1D04C3D4E17C8702E8 /* RealESRGAN_anime_6B_522_fp16.mlpackage in Sources */,
 				83D7A5BEE7BAD11F0D66F169 /* RealESRGAN_animevideo_522_fp16.mlpackage in Sources */,
 				697308D7125FE3FFD22CBD15 /* RealESRGAN_general_522_fp16.mlpackage in Sources */,
@@ -472,6 +555,8 @@
 				1A48F303A33D611EB97AD32A /* Sections.swift in Sources */,
 				1B6322877B4E3A7FEB3E880E /* Storage.swift in Sources */,
 				F384D595B538F70144FC14D7 /* Worker.swift in Sources */,
+				D11FDB2C1862CBCFF7253077 /* WorkerActivity.swift in Sources */,
+				73DA47BD5D1B1E1DE6A18820 /* WorkerAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -546,9 +631,37 @@
 			target = 7BF6D992DACBC2E9DE3EC4A3 /* SMBTransport */;
 			targetProxy = D60E6DD00B73EE4143720BEE /* PBXContainerItemProxy */;
 		};
+		4075D1BC04F9624872CD314A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 94844AF52037891128816DB0 /* WorkerLive */;
+			targetProxy = 303C120B8187456CDB96562E /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0AD756CE65BE81915045E06E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = LiveActivity/WorkerLive.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WORKER_ID).live";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		1496F8F9E2B8E5727F5CD9F1 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -610,6 +723,8 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				WORKER_ENTITLEMENTS = App/UpscaylWorker.entitlements;
+				WORKER_ID = org.upscaylworker.mobile;
 			};
 			name = Release;
 		};
@@ -643,7 +758,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = App/UpscaylWorker.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(WORKER_ENTITLEMENTS)";
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -654,10 +769,33 @@
 					"@executable_path/Frameworks",
 				);
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WORKER_ID)";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = Core/SMB.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		419ADAA9663727B893F8C25F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = LiveActivity/WorkerLive.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 27.3;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WORKER_ID).live";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -692,7 +830,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = App/UpscaylWorker.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(WORKER_ENTITLEMENTS)";
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -703,7 +841,7 @@
 					"@executable_path/Frameworks",
 				);
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.upscaylworker.mobile;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WORKER_ID)";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = Core/SMB.h;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -779,6 +917,8 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				WORKER_ENTITLEMENTS = App/UpscaylWorker.entitlements;
+				WORKER_ID = org.upscaylworker.mobile;
 			};
 			name = Debug;
 		};
@@ -799,6 +939,15 @@
 			buildConfigurations = (
 				9BAE472FD91A10F04F7CC8CC /* Debug */,
 				1496F8F9E2B8E5727F5CD9F1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B1816D932858D20312108CF1 /* Build configuration list for PBXNativeTarget "WorkerLive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				419ADAA9663727B893F8C25F /* Debug */,
+				0AD756CE65BE81915045E06E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

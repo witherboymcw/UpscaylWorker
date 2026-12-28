@@ -92,11 +92,24 @@ import SwiftUI
 #else
   private var activity: NSObjectProtocol?
 #endif
+  private let workerActivity = WorkerActivity()
   private var inBackground = false
 
   var job: Job? {
     library.queued.first { $0.id == (current ?? selected) }
       ?? library.queued.first { $0.state == .pending }
+  }
+
+  var dashboardStatus: String {
+    if let pausedReason { return pausedReason }
+    if running { return pendingAction.isEmpty ? metrics.status : pendingAction }
+    return job?.state.rawValue.capitalized ?? metrics.status
+  }
+
+  func clearLogs() {
+    guard !readOnly else { return }
+    library.events.removeAll()
+    save()
   }
 
   var workerName: String {
@@ -215,6 +228,10 @@ import SwiftUI
     library.clearTasks(id)
     let removed = Set(library.clearedTasks.map(\.id))
     if let pending = resumeAfterResource, removed.contains(pending) { resumeAfterResource = nil }
+    if let otherResume, removed.contains(otherResume) { self.otherResume = nil }
+    if let lastID = library.lastClaim?.jobID, removed.contains(lastID) {
+      library.continueDismissed = true
+    }
     if !running, let previous, removed.contains(previous) {
       selected = library.queued.first { $0.state == .pending }?.id
       metrics = Metrics()
@@ -399,6 +416,7 @@ import SwiftUI
     }
     let options = settings
     let token = slot.control
+    token.previousSeconds = Double(slot.base)
     if first {
       metrics = Metrics()
       metrics.scale = options.scale
@@ -422,6 +440,8 @@ import SwiftUI
 #if os(iOS)
     applyFrameGate()
     if first { submitContinuation() }
+#else
+    updateActivity(force: true)
 #endif
 
     let report: @Sendable (String) -> Void = { [weak self] message in
@@ -472,6 +492,7 @@ import SwiftUI
     let wasCancelled = (try? result.get()) == nil && (control.request == .pause || control.request == .stop)
     let snap = control.snapshot
     slots.removeAll { $0.id == id }
+    updateActivity(force: true)
     metrics = slots.first?.control.snapshot ?? snap
     elapsed = slots.first?.elapsed ?? slot.elapsed
     if !running {
@@ -579,6 +600,7 @@ import SwiftUI
 #if os(iOS)
       reportContinuation()
 #endif
+      updateActivity()
       if let reason = resourceBlock, slots.contains(where: { $0.control.request == .none }) {
         pausedReason = reason
         let active = slots.filter { $0.control.request == .none }
@@ -600,6 +622,19 @@ import SwiftUI
         if let otherResume { start(otherResume, together: false) }
         otherResume = nil
       }
+    }
+  }
+
+  private func updateActivity(force: Bool = false) {
+    #if os(iOS)
+    let holding = inBackground && !continuation.hasExecutionGrant
+    #else
+    let holding = false
+    #endif
+    do {
+      try workerActivity.sync(slots, holding: holding, force: force)
+    } catch {
+      event("Live Activity unavailable — \(error.localizedDescription)")
     }
   }
 
@@ -666,11 +701,12 @@ import SwiftUI
   /// iOS revokes GPU access in the background. Hold frame work until the app is in the
   /// foreground again unless a continuous background task keeps GPU access alive.
   private func applyFrameGate() {
-    if inBackground && !continuation.isActive {
+    if inBackground && !continuation.hasExecutionGrant {
       for slot in slots { slot.gate.close() }
     } else {
       for slot in slots { slot.gate.open() }
     }
+    updateActivity(force: true)
   }
 
   private func submitContinuation() {

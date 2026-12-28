@@ -8,7 +8,7 @@ In Settings → Workers choose GPU, ANE or Both (default on macOS 15 and iOS 18 
 Both creates two queue entries with independent claims, controls and journals.
 Start the queue to run both, or use the context menu on a pending job to start just that worker.
 Batch size controls how much work each reserves. Use smaller batches for short folders.
-Existing blobs stay intact. A folder with only one batch may keep just one worker busy.
+Only loose images are queued. Move any unprocessed images from old blob folders into the input folder after stopping old workers. A folder with only one batch may keep just one worker busy.
 Scale is shared. **Use Core ML on GPU** is enabled by default on supported systems. Both workers use `anime_6B` by default. Turn it off for the original Upscayl GPU backend. Different models can cause visible changes between frames of a video.
 
 Core ML requires macOS 15 or iOS 18 for the bundled programs. The ANE worker
@@ -29,7 +29,7 @@ For a local benchmark clone https://github.com/hanxiao/real-esrgan-coreml into
 
 - **Input & Output**: Given an input directory `<name>`, outputs are published to the sibling directory `<name> upscayl` and processed sources are archived into `<name>/done`.
 - **Batch size** controls how many loose images this worker claims per round. For example, workers set to 10 and 25 can claim 35 images between them while the remaining files stay loose. Each worker finishes publishing and archiving its batch before scanning again. Settings apply on start or resume.
-- **Claims** use a short-lived `.aus-split` lock during selection and moves. Loose files move directly into a unique `aus_yyyyMMddHHmmssSSS <worker>` directory without replacing existing files. Pre-existing blobs are claimed as whole directories. A resumed job finishes its existing claim first. Older clients that split the entire folder can still preallocate loose images.
+- **Claims** use a short-lived `.aus-split` lock during selection and moves. Loose files move directly into a unique `aus_yyyyMMddHHmmssSSS <worker>` directory without replacing existing files. A resumed job finishes its existing claim first. Stopping returns unfinished images individually to the input folder.
 - **Processing** downloads and validates the claimed batch, upscales images individually, stages PNGs in the output folder and publishes without overwriting. **Finish current batch** waits for publication and archival before stopping.
 - **Crash Recovery**: `Application Support/UpscaylWorker/<jobID>/state.json` records claim intent before renames and tracks per-frame upload/publication/archival stages.
 
@@ -48,3 +48,18 @@ Scripts/build.sh iphonesimulator
 Scripts/tests.sh
 Scripts/simulator.sh
 ```
+
+## Output sizing and timing
+
+Settings → Output size defaults to 2×. Choose native 4×, 4K UHD, 5K, 8K or Custom.
+Presets fit within the selected dimensions without cropping. For exact dimensions,
+turn off Preserve aspect ratio in Custom. Each axis must be between ¼× and 4×,
+with at most 80 megapixels total. Use a fresh folder for different output settings
+because recovery keeps previously published PNGs.
+
+Core ML reduces 4× tiles with a separable Lanczos 3 filter on the CPU.
+The sampling grid spans the image and blending excludes unsupported tile edges.
+CPU filtering overlaps inference. With prefetch enabled on devices with at least
+4 GB of RAM, one tile of the next frame can run during filtering and PNG encoding.
+NCNN uses a temporary native PNG and vImage scaling for reduced outputs.
+Average time and hourly throughput sample elapsed job time only at frame completion.

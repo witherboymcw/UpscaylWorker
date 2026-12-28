@@ -15,6 +15,18 @@ actor CoreMLInferenceBackend: InferenceBackend {
   private var model: MLModel?
   private var inputKey = "", outputKey = ""
   private var scale = 2
+  private var target: OutputSize?
+  private var cached: (URL, Task<Tile?, Never>)?
+  // Prediction is serialized: the next call consumes or drains the one outstanding task.
+  private struct Predictor: @unchecked Sendable {
+    let model: MLModel
+    let inputKey: String
+    let outputKey: String
+  }
+  private struct Tile: @unchecked Sendable {
+    // A prediction owns this read-only array until the CPU consumer finishes.
+    let values: MLMultiArray
+  }
   private final class Flag: @unchecked Sendable {
     let lock = NSLock()
     var value = false
@@ -22,15 +34,26 @@ actor CoreMLInferenceBackend: InferenceBackend {
   private let flag = Flag()
   init(directory: URL? = nil) { self.directory = directory }
   nonisolated func cancel() { flag.lock.withLock { flag.value = true } }
-  private func check() throws {
+  private nonisolated func check() throws {
     if Task.isCancelled || flag.lock.withLock({ flag.value }) { throw CancellationError() }
   }
-  func shutdown() async { model = nil }
+  func shutdown() async {
+    await discardPrefetch()
+    model = nil
+  }
+
+  private func discardPrefetch() async {
+    let prior = cached
+    cached = nil
+    prior?.1.cancel()
+    _ = await prior?.1.value
+  }
 
   func prepare(configuration c: InferenceConfiguration) async throws -> InferenceEngineInfo {
     guard #available(macOS 15, iOS 18, *) else {
       throw Failure("These Core ML models require macOS 15 or iOS 18.")
     }
+    await discardPrefetch()
     flag.lock.withLock { flag.value = false }
     let name = "RealESRGAN_\(c.modelName)_522_fp16"
     guard Self.names.contains(c.modelName),
@@ -55,7 +78,9 @@ actor CoreMLInferenceBackend: InferenceBackend {
     }.count
     let coverage = (gpu ? "GPU" : "ANE") + " preferred for \(preferred)/\(ops.count) operations"
     NSLog("%@", "\(name) · \(coverage)")
-    guard preferred > 0, gpu || preferred == ops.count else { throw Failure("Core ML · \(coverage)") }
+    guard preferred > 0, gpu || preferred == ops.count else {
+      throw Failure("Core ML · \(coverage)")
+    }
     let loaded = try await MLModel.load(contentsOf: url, configuration: config)
     func key(_ features: [String: MLFeatureDescription], _ size: Int) throws -> String {
       guard features.count == 1, let feature = features.first,
@@ -67,6 +92,8 @@ actor CoreMLInferenceBackend: InferenceBackend {
     inputKey = try key(loaded.modelDescription.inputDescriptionsByName, 522)
     outputKey = try key(loaded.modelDescription.outputDescriptionsByName, 2088)
     scale = c.scale
+    target = c.target
+    cached = nil
     model = loaded
     return InferenceEngineInfo(
       deviceName: coverage, backend: "Core ML", modelName: c.modelName,
@@ -81,7 +108,7 @@ actor CoreMLInferenceBackend: InferenceBackend {
     return positions
   }
 
-  private func reflected(_ i: Int, _ n: Int) -> Int {
+  private nonisolated func reflected(_ i: Int, _ n: Int) -> Int {
     guard n > 1 else { return 0 }
     let x = i % (2 * n - 2)
     return min(x, 2 * n - 2 - x)
@@ -90,6 +117,13 @@ actor CoreMLInferenceBackend: InferenceBackend {
   func upscale(input: URL, output: URL, progress: @escaping @Sendable (Double) -> Void) async throws
     -> InferenceResult
   {
+    try await upscale(input: input, output: output, next: nil, progress: progress)
+  }
+
+  func upscale(
+    input: URL, output: URL, next: (@Sendable () -> URL?)?,
+    progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> InferenceResult {
     let start = Date()
     try check()
     guard let model, let source = CGImageSourceCreateWithURL(input as CFURL, nil),
@@ -97,100 +131,120 @@ actor CoreMLInferenceBackend: InferenceBackend {
     else { throw Failure("Missing model or unreadable input") }
     let w = image.width
     let h = image.height
-    let ow = w * scale
-    let oh = h * scale
+    let (ow, oh) = try (target ?? OutputSize(width: w * scale, height: h * scale)).resolve(w, h)
     guard ow > 0, oh > 0, ow <= 80_000_000 / oh else {
       throw Failure("Image exceeds Core ML frame limit")
     }
-    func bitmap(_ width: Int, _ height: Int) throws -> CGContext {
-      guard
-        let ctx = CGContext(
-          data: nil, width: width, height: height, bitsPerComponent: 8,
-          bytesPerRow: 4 * width, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            | CGBitmapInfo.byteOrder32Big.rawValue)
-      else { throw Failure("Cannot allocate image") }
-      ctx.interpolationQuality = .high
-      ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-      return ctx
-    }
-    let src = try bitmap(w, h)
-    let dst = try bitmap(ow, oh)
-    defer { withExtendedLifetime(src) {} }
-    let rgba = src.data!.assumingMemoryBound(to: UInt8.self)
-    let out = dst.data!.assumingMemoryBound(to: UInt8.self)
+    let src = try bitmap(image, w, h)
+    let renderer = TileRenderer(try bitmap(image, ow, oh), w: w, h: h)
     let xs = starts(w)
     let ys = starts(h)
-    var sum = [SIMD4<Float>](repeating: .zero, count: ow * oh)
-    let tensor = try MLMultiArray(shape: [1, 3, 522, 522], dataType: .float16)
-    let provider = try MLDictionaryFeatureProvider(dictionary: [inputKey: tensor])
+    let count = xs.count * ys.count
     var done = 0
-    for y in ys {
-      for x in xs {
-        try check()
-        try autoreleasepool {
-          let tw = min(w, 512)
-          let th = min(h, 512)
-          let p = tensor.dataPointer.assumingMemoryBound(to: Float16.self)
-          for j in 0..<522 {
-            let row = y + reflected(reflected(j, th + 10), th)
-            for i in 0..<522 {
-              let a = 4 * (row * w + x + reflected(reflected(i, tw + 10), tw))
-              let alpha = Float(max(1, rgba[a + 3]))
-              for c in 0..<3 {
-                p[c * 522 * 522 + j * 522 + i] = Float16(Float(rgba[a + c]) / alpha)
-              }
-            }
+    var cpu: Task<Void, Error>?
+    let predictor = Predictor(model: model, inputKey: inputKey, outputKey: outputKey)
+    if cached?.0 != input { await discardPrefetch() }
+    do {
+      for y in ys {
+        for x in xs {
+          try check()
+          let tile: Tile
+          if done == 0, let previous = cached {
+            cached = nil
+            let ready = await previous.1.value
+            try check()
+            tile = try ready ?? predict(predictor, src, x, y)
+          } else {
+            tile = try predict(predictor, src, x, y)
           }
-          let result = try model.prediction(from: provider)
-          guard let values = result.featureValue(for: outputKey)?.multiArrayValue else {
-            throw Failure("Missing Core ML prediction")
+          // Let the previous CPU pass overlap this prediction, but never queue
+          // an entire frame's predictions or write the same overlap concurrently.
+          try await cpu?.value
+          cpu = Task.detached(priority: .userInitiated) { [self] in
+            try renderer.consume(tile.values, x: x, y: y, check: check)
           }
-          let step = 4 / scale
-          func ramp(_ offset: Int, _ length: Int, _ origin: Int, _ size: Int) -> Float {
-            let left = origin == 0 ? 1 : Float(offset) / Float(32 * scale)
-            let right =
-              origin + length == size ? 1 : Float(length * scale - 1 - offset) / Float(32 * scale)
-            return min(1, left, right)
-          }
-          try values.withUnsafeBytes { bytes in
-            let v = bytes.bindMemory(to: Float16.self)
-            let strides = values.strides.map { $0.intValue }
-            let plane = strides[1]
-            let line = strides[2]
-            let pixel = strides[3]
-            for j in 0..<th * scale {
-              if j % 128 == 0 { try check() }
-              let wy = ramp(j, th, y, h)
-              for i in 0..<tw * scale {
-                let weight = wy * ramp(i, tw, x, w)
-                let base = (j * line + i * pixel) * step
-                var color = SIMD4<Float>.zero
-                for c in 0..<3 {
-                  let k = base + c * plane
-                  var value = Float(v[k])
-                  if step == 2 {
-                    value =
-                      (value + Float(v[k + pixel]) + Float(v[k + line]) + Float(v[k + line + pixel]))
-                      * 0.25
-                  }
-                  color[c] = min(1, max(0, value))
-                }
-                color[3] = 1
-                sum[(y * scale + j) * ow + x * scale + i] += color * weight
-              }
-            }
+          done += 1
+          progress(0.98 * Double(done) / Double(count))
+        }
+      }
+      try check()
+      // Only speculate one tile inside this claim. The worker rechecks the
+      // frame gate and stop controls before using it. No future output is written.
+      if let nextInput = next?(), ProcessInfo.processInfo.physicalMemory >= 4_000_000_000 {
+        let task = Task.detached(priority: .userInitiated) { [self] () -> Tile? in
+          try? autoreleasepool {
+            try check()
+            guard let source = CGImageSourceCreateWithURL(nextInput as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.height > 0, image.width <= 20_000_000 / image.height
+            else { return nil }
+            let nextSource = try bitmap(image, image.width, image.height)
+            try check()
+            guard next?() == nextInput else { return nil }
+            return try predict(predictor, nextSource, 0, 0)
           }
         }
-        done += 1
-        progress(Double(done) / Double(xs.count * ys.count))
+        cached = (nextInput, task)
       }
+      try await cpu?.value
+      let result = try encode(renderer.dst, output: output, start: start)
+      progress(1)
+      return result
+    } catch {
+      cpu?.cancel()
+      _ = await cpu?.result
+      await discardPrefetch()
+      throw error
     }
-    for i in sum.indices {
-      let color = sum[i]
-      let factor = Float(out[4 * i + 3]) / color[3]
-      for c in 0..<3 { out[4 * i + c] = UInt8(clamping: Int((color[c] * factor).rounded())) }
+  }
+
+  private nonisolated func bitmap(_ image: CGImage, _ width: Int, _ height: Int) throws -> CGContext
+  {
+    guard
+      let ctx = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: 4 * width, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue)
+    else { throw Failure("Cannot allocate image") }
+    ctx.interpolationQuality = .high
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    return ctx
+  }
+
+  private nonisolated func predict(_ predictor: Predictor, _ src: CGContext, _ x: Int, _ y: Int)
+    throws -> Tile
+  {
+    try autoreleasepool {
+      let w = src.width
+      let h = src.height
+      let rgba = src.data!.assumingMemoryBound(to: UInt8.self)
+      let tensor = try MLMultiArray(shape: [1, 3, 522, 522], dataType: .float16)
+      let provider = try MLDictionaryFeatureProvider(dictionary: [predictor.inputKey: tensor])
+      let tw = min(w, 512)
+      let th = min(h, 512)
+      let p = tensor.dataPointer.assumingMemoryBound(to: Float16.self)
+      for j in 0..<522 {
+        let row = y + reflected(reflected(j, th + 10), th)
+        for i in 0..<522 {
+          let a = 4 * (row * w + x + reflected(reflected(i, tw + 10), tw))
+          let alpha = Float(max(1, rgba[a + 3]))
+          for c in 0..<3 {
+            p[c * 522 * 522 + j * 522 + i] = Float16(Float(rgba[a + c]) / alpha)
+          }
+        }
+      }
+      let result = try predictor.model.prediction(from: provider)
+      guard let values = result.featureValue(for: predictor.outputKey)?.multiArrayValue else {
+        throw Failure("Missing Core ML prediction")
+      }
+      return Tile(values: values)
     }
+  }
+
+  private nonisolated func encode(_ dst: CGContext, output: URL, start: Date) throws
+    -> InferenceResult
+  {
     try check()
     let data = NSMutableData()
     guard let img = dst.makeImage(),
@@ -203,6 +257,7 @@ actor CoreMLInferenceBackend: InferenceBackend {
     else { throw Failure("Invalid PNG") }
     try check()
     try (data as Data).write(to: output, options: .withoutOverwriting)
-    return InferenceResult(width: ow, height: oh, elapsedSeconds: Date().timeIntervalSince(start))
+    return InferenceResult(
+      width: dst.width, height: dst.height, elapsedSeconds: Date().timeIntervalSince(start))
   }
 }

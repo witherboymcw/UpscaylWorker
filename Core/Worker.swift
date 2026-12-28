@@ -101,17 +101,16 @@ final class Worker: @unchecked Sendable {
       || claimDetails(name) != nil
   }
 
-  static func isBlobDirectory(_ entry: Entry) -> Bool {
-    entry.kind == .directory && entry.name.hasPrefix("blob")
-  }
-
   static func validInputName(_ name: String) -> Bool {
     guard !name.hasPrefix(".") else { return false }
     let ext = "." + (name as NSString).pathExtension.lowercased()
     return Entry.supportedExtensions.contains(ext)
   }
 
+  private var started = ContinuousClock.now
+
   func run() async throws {
+    started = .now
     if backend.isMock && !storage.isDisposableTest {
       throw Failure("Mock inference backend cannot run on non-disposable production workloads.")
     }
@@ -129,6 +128,7 @@ final class Worker: @unchecked Sendable {
     control.updateMetrics {
       $0.status = "Preparing engine"
       $0.scale = options.scale
+      $0.outputLabel = options.target?.label
       $0.tileSize = options.tileSize
       $0.modelName = options.modelName
       $0.completed = journal.completedCount
@@ -156,19 +156,17 @@ final class Worker: @unchecked Sendable {
       return
     }
 
-    control.updateMetrics { $0.status = "Checking published images" }
-    try recoverProcessed()
     try await waitForSplit()
-    let initial = try snapshot(inputFolder)
-    try checkNames(blobs: initial.blobs, loose: initial.images)
+    let initial = Entry.sortedImages(try storage.list(inputFolder))
+    try checkNames(loose: initial)
     control.updateMetrics { $0.status = "Counting images" }
     try initializeFolderProgress()
     defer { refreshPublishedCount() }
-    if initial.images.isEmpty && initial.blobs.isEmpty && journal.claim == nil {
+    if initial.isEmpty && journal.claim == nil {
       let root = try storage.list(inputFolder)
       guard root.contains(where: {
         $0.kind == .directory && ($0.name == "done" || Self.isWorkDirectory($0.name))
-      }) else { throw Failure("No images or blobs found in \(inputFolder)") }
+      }) else { throw Failure("No loose images found in \(inputFolder)") }
     }
 
     try storage.ensure(outputFolder)
@@ -183,6 +181,10 @@ final class Worker: @unchecked Sendable {
     while control.request == .none {
       if journal.claim == nil { try await claimNextBatch() }
       guard let claim = journal.claim else { break }
+      if control.request == .stop {
+        try releaseClaimIfSafe(workName: claim.workName)
+        break
+      }
       guard claim.state == .claimed else { throw Failure("Unresolved claim: \(claim.workName)") }
       number += 1
       try await runBatch(claim, number: number)
@@ -207,14 +209,14 @@ final class Worker: @unchecked Sendable {
       sync.stop()
       await sync.waitForExit()
       if error is CancellationError || control.request == .stop {
-        try releaseClaimIfSafe(blobName: claim.blobName, workName: claim.workName)
+        try releaseClaimIfSafe(workName: claim.workName)
       }
       throw error
     }
     sync.stop()
     await sync.waitForExit()
     if control.request == .finishFrame && journal.claim != nil {
-      try releaseClaimIfSafe(blobName: claim.blobName, workName: claim.workName)
+      try releaseClaimIfSafe(workName: claim.workName)
     }
   }
 
@@ -229,7 +231,7 @@ final class Worker: @unchecked Sendable {
     if normOut == normIn || normOut.hasPrefix(normIn + "/") {
       let rel = String(normOut.dropFirst(normIn.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let first = rel.split(separator: "/").first.map(String.init) ?? ""
-      if first.isEmpty || first == "done" || first.hasPrefix("blob") || first.hasPrefix(".aus-") {
+      if first.isEmpty || first == "done" || first.hasPrefix("aus_") || first.hasPrefix(".aus-") {
         throw Failure("The destination overlaps the source or a reserved directory.")
       }
     }
@@ -252,12 +254,11 @@ final class Worker: @unchecked Sendable {
       let oldPath = join(inputFolder, adoptionWorkName)
       guard Self.isWorkDirectory(adoptionWorkName), try storage.info(oldPath)?.kind == .directory
       else { throw Failure("The selected batch is no longer available.") }
-      let inferredBlob = Self.inferBlobName(fromWorkName: adoptionWorkName) ?? "blob_\(Int.random(in: 1...Int.max))"
       let claimed = Self.claimName(options.worker)
       guard claimed != adoptionWorkName else { throw Failure("Claim time collision. Retry takeover.") }
       try storage.move(oldPath, join(inputFolder, claimed), replace: false)
       journal.claim = ActiveClaimRecord(
-        blobName: inferredBlob,
+        blobName: claimed,
         workName: claimed,
         state: .claimed,
         stagingDir: nil,
@@ -268,7 +269,6 @@ final class Worker: @unchecked Sendable {
 
     guard let claim = journal.claim else { return }
     let workPath = join(inputFolder, claim.workName)
-    let blobPath = join(inputFolder, claim.blobName)
 
     switch claim.state {
     case .claiming:
@@ -286,19 +286,7 @@ final class Worker: @unchecked Sendable {
       }
 
     case .releasing:
-      if try storage.info(workPath) == nil {
-        journal.claim = nil
-        journal.frame = nil
-        try journal.save(to: journalFolder)
-        onClaimChange(nil)
-      } else if try storage.info(blobPath) == nil {
-        try storage.move(workPath, blobPath, replace: false)
-        journal.claim = nil
-        journal.frame = nil
-        try journal.save(to: journalFolder)
-        onClaimChange(nil)
-        report("Completed interrupted release of \(claim.blobName)")
-      }
+      try releaseClaimIfSafe(workName: claim.workName)
 
     case .claimed:
       if try storage.info(workPath) == nil {
@@ -362,41 +350,33 @@ final class Worker: @unchecked Sendable {
     }
   }
 
-  private static func inferBlobName(fromWorkName name: String) -> String? {
-    guard name.hasPrefix(workPrefix) else { return nil }
-    let rest = name.dropFirst(workPrefix.count)
-    guard let dash = rest.firstIndex(of: "-") else { return nil }
-    let blob = String(rest[rest.index(after: dash)...])
-    return blob.isEmpty ? nil : blob
-  }
-
-  private func releaseClaimIfSafe(blobName: String, workName: String) throws {
+  // Retrying a partially released claim only visits sources still in the claim.
+  private func releaseClaimIfSafe(workName: String) throws {
     let workPath = join(inputFolder, workName)
-    let blobPath = join(inputFolder, blobName)
-    guard try storage.info(workPath)?.kind == .directory else {
-      journal.claim = nil
+    if try storage.info(workPath) != nil {
+      journal.claim?.state = .releasing
+      journal.claim?.updatedAt = Date()
       try journal.save(to: journalFolder)
-      onClaimChange(nil)
-      return
+      for image in Entry.sortedImages(try storage.list(workPath)) {
+        let output = join(outputFolder, image.stem + ".png")
+        var destination = inputFolder
+        if let entry = try storage.info(output) {
+          try ImageValidator.validateRemotePNG(storage, path: output, entry: entry)
+          try storage.ensure(donePath)
+          destination = donePath
+        }
+        try storage.move(join(workPath, image.name), join(destination, image.name), replace: false)
+      }
+      try finalizeEmptyWorkFolder(workPath: workPath, blobName: workName)
     }
-    guard try storage.info(blobPath) == nil else {
-      report("Check remaining images in \(workName); \(blobName) already exists.")
-      return
-    }
-    journal.claim?.state = .releasing
-    journal.claim?.updatedAt = Date()
-    try journal.save(to: journalFolder)
-    try storage.move(workPath, blobPath, replace: false)
     journal.claim = nil
     journal.frame = nil
     try journal.save(to: journalFolder)
     onClaimChange(nil)
-    report("Released \(blobName) back to queue")
+    report("Released \(workName)")
   }
 
-  // MARK: - Recover Already Processed & Pending Blob Discovery
-
-  // A source moves from a blob to a claim and then to done. Freeze its scope
+  // A source moves from the input folder to a claim and then to done. Freeze its scope
   // once per job, including originals archived before this worker started.
   private func initializeFolderProgress() throws {
     if journal.sourceTotal == nil {
@@ -407,7 +387,7 @@ final class Worker: @unchecked Sendable {
         let root = try storage.list(inputFolder)
         for entry in root where entry.isSupportedImage { keys.insert(entry.id) }
         var folders = root.filter {
-          Self.isBlobDirectory($0) || ($0.kind == .directory && Self.isWorkDirectory($0.name))
+          $0.kind == .directory && Self.isWorkDirectory($0.name)
         }.map(\.name)
         if root.contains(where: { $0.name == "done" && $0.kind == .directory }) {
           folders.append("done")
@@ -442,50 +422,6 @@ final class Worker: @unchecked Sendable {
     }
   }
 
-  private func recoverProcessed() throws {
-    guard let outInfo = try storage.info(outputFolder), outInfo.kind == .directory else { return }
-    let outEntries = try storage.list(outputFolder)
-    let processedKeys = Set(outEntries.filter(\.isPNG).map(\.imageKey))
-    guard !processedKeys.isEmpty else { return }
-
-    let (loose, blobs) = try snapshot(inputFolder)
-    for image in loose where processedKeys.contains(image.imageKey) {
-      try storage.ensure(donePath)
-      let dest = join(donePath, image.name)
-      if try storage.info(dest) != nil {
-        throw Failure("Refusing to overwrite source image: \(dest)")
-      }
-      try storage.move(join(inputFolder, image.name), dest, replace: false)
-    }
-
-    for blob in blobs {
-      let blobPath = join(inputFolder, blob.name)
-      let files: [Entry]
-      do {
-        (files, _) = try snapshot(blobPath)
-      } catch let err as IOFailure where err.code == ENOENT {
-        continue
-      }
-      for image in files where processedKeys.contains(image.imageKey) {
-        try storage.ensure(donePath)
-        let dest = join(donePath, image.name)
-        if try storage.info(dest) != nil {
-          throw Failure("Refusing to overwrite source image: \(dest)")
-        }
-        try storage.move(join(blobPath, image.name), dest, replace: false)
-      }
-    }
-  }
-
-  private func snapshot(_ folder: String) throws -> (images: [Entry], blobs: [Entry]) {
-    let entries = try storage.list(folder)
-    let images = Entry.sortedImages(entries)
-    let blobs = entries.filter { Self.isBlobDirectory($0) }.sorted {
-      $0.name.utf8.lexicographicallyPrecedes($1.name.utf8)
-    }
-    return (images, blobs)
-  }
-
   private func waitForSplit() async throws {
     let deadline = Date().addingTimeInterval(300)
     var waiting = false
@@ -508,13 +444,11 @@ final class Worker: @unchecked Sendable {
     while control.request == .none {
       try await waitForSplit()
       control.updateMetrics { $0.status = "Scanning input folder" }
-      let (images, blobs) = try snapshot(inputFolder)
-      guard !images.isEmpty || !blobs.isEmpty else { return }
+      let images = Entry.sortedImages(try storage.list(inputFolder))
+      guard !images.isEmpty else { return }
       // Observe stability outside the lock. If another worker takes the first
       // images, we can still claim a different stable prefix without another wait.
-      if blobs.isEmpty {
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-      }
+      try await Task.sleep(nanoseconds: 1_000_000_000)
       guard control.request == .none else { return }
       do { try storage.mkdir(splitPath) }
       catch let error as IOFailure {
@@ -524,7 +458,7 @@ final class Worker: @unchecked Sendable {
         throw error
       }
       do {
-        try claimAvailable(observed: blobs.isEmpty ? images : [])
+        try claimAvailable(observed: images)
       } catch {
         try? storage.remove(splitPath, directory: true)
         throw error
@@ -536,42 +470,30 @@ final class Worker: @unchecked Sendable {
 
   // Called under the short-lived split lock. Journal ownership before any move.
   private func claimAvailable(observed: [Entry]) throws {
-    let (images, blobs) = try snapshot(inputFolder)
-    let blob = blobs.first
+    let images = Entry.sortedImages(try storage.list(inputFolder))
+    try checkNames(loose: images)
     let candidates = images.prefix(max(1, options.blobSize))
-    if blob == nil {
-      guard !observed.isEmpty, !candidates.isEmpty else { return }
-      let previous = Dictionary(uniqueKeysWithValues: observed.map { ($0.id, $0) })
-      guard candidates.allSatisfy({ previous[$0.id] == $0 && $0.size > 0 }) else {
-        throw Failure("Input images changed or are empty. Wait for copying to finish and retry.")
-      }
+    guard !observed.isEmpty, !candidates.isEmpty else { return }
+    let previous = Dictionary(uniqueKeysWithValues: observed.map { ($0.id, $0) })
+    guard candidates.allSatisfy({ previous[$0.id] == $0 && $0.size > 0 }) else {
+      throw Failure("Input images changed or are empty. Wait for copying to finish and retry.")
     }
     guard control.request == .none else { return }
-    let blobName = blob?.name ?? "blob_\(Int.random(in: 1...Int.max))"
     let workName = Self.claimName(options.worker)
     let workPath = join(inputFolder, workName)
     guard try storage.info(workPath) == nil else { return }
-    journal.claim = ActiveClaimRecord(blobName: blobName, workName: workName,
+    journal.claim = ActiveClaimRecord(blobName: workName, workName: workName,
       state: .claiming, stagingDir: nil, updatedAt: Date())
     try journal.save(to: journalFolder)
-    if let blob {
-      do { try storage.move(join(inputFolder, blob.name), workPath, replace: false) }
-      catch let error as IOFailure where error.code == ENOENT {
-        guard try storage.info(workPath) == nil else { throw error }
-        journal.claim = nil
-        try journal.save(to: journalFolder)
-        return
+    try storage.mkdir(workPath)
+    for (index, image) in candidates.enumerated() {
+      if control.request == .stop { break }
+      control.updateMetrics { $0.status = "Claiming image \(index + 1) of \(candidates.count)" }
+      let source = join(inputFolder, image.name)
+      guard try storage.info(source) == image else {
+        throw Failure("Input changed during claim: \(image.name)")
       }
-    } else {
-      try storage.mkdir(workPath)
-      for (index, image) in candidates.enumerated() {
-        control.updateMetrics { $0.status = "Claiming image \(index + 1) of \(candidates.count)" }
-        let source = join(inputFolder, image.name)
-        guard try storage.info(source) == image else {
-          throw Failure("Input changed during claim: \(image.name)")
-        }
-        try storage.move(source, join(workPath, image.name), replace: false)
-      }
+      try storage.move(source, join(workPath, image.name), replace: false)
     }
     journal.claim?.state = .claimed
     try journal.save(to: journalFolder)
@@ -579,7 +501,7 @@ final class Worker: @unchecked Sendable {
     if options.verbose { report("Claimed \(workName)") }
   }
 
-  private func checkNames(blobs: [Entry], loose: [Entry]) throws {
+  private func checkNames(loose: [Entry]) throws {
     var archived = Set<String>()
     if let doneInfo = try storage.info(donePath), doneInfo.kind == .directory {
       for entry in try storage.list(donePath) where entry.isSupportedImage {
@@ -590,24 +512,6 @@ final class Worker: @unchecked Sendable {
     for image in loose {
       guard !archived.contains(image.imageKey), seen.insert(image.imageKey).inserted else {
         throw Failure("Duplicate output filename: \(image.name)")
-      }
-    }
-    for blob in blobs {
-      let entries: [Entry]
-      do {
-        entries = try storage.list(join(inputFolder, blob.name))
-      } catch let err as IOFailure where err.code == ENOENT {
-        continue
-      }
-      for entry in entries where entry.isSupportedImage {
-        let key = entry.imageKey
-        if archived.contains(key) {
-          throw Failure("Refusing to overwrite processed image: \(blob.name)/\(entry.name)")
-        }
-        if seen.contains(key) {
-          throw Failure("Duplicate output filename: \(blob.name)/\(entry.name)")
-        }
-        seen.insert(key)
       }
     }
   }
@@ -988,7 +892,7 @@ final class Worker: @unchecked Sendable {
     }
 
     let localInputDir = tempRoot.appendingPathComponent(
-      "in-\(blobName)-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
+      "in-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
     try FileManager.default.createDirectory(at: localInputDir, withIntermediateDirectories: true)
     do {
       for image in remainingFiles {
@@ -1032,7 +936,7 @@ final class Worker: @unchecked Sendable {
       return
     }
 
-    for image in job.remainingFiles {
+    for (index, image) in job.remainingFiles.enumerated() {
       if control.request == .pause || control.request == .stop {
         throw CancellationError()
       }
@@ -1050,6 +954,8 @@ final class Worker: @unchecked Sendable {
       let result = try await upscaleFrame(
         input: localInput,
         output: localOutput,
+        next: index+1 < job.remainingFiles.count
+          ? localInputDir.appendingPathComponent(job.remainingFiles[index+1].name) : nil,
         progress: { [control] p in
           control.updateMetrics { $0.frameProgress = max(0, min(1, p)) }
         })
@@ -1071,12 +977,9 @@ final class Worker: @unchecked Sendable {
           outputSize: outSize,
           elapsedSeconds: result.elapsedSeconds > 0 ? result.elapsedSeconds : frameElapsed))
 
-      control.updateMetrics {
-        $0.frameProgress = 1.0
-        $0.completed += 1
-        $0.blobCompleted += 1
-        $0.remaining = max(0, $0.remaining - 1)
-      }
+      let time = started.duration(to: .now).components
+      let elapsed = control.previousSeconds + Double(time.seconds) + Double(time.attoseconds) / 1e18
+      control.updateMetrics { $0.finishFrame(elapsed: elapsed, result: result) }
 
       if control.request == .finishFrame { return }
     }
@@ -1091,6 +994,7 @@ final class Worker: @unchecked Sendable {
   private func upscaleFrame(
     input: URL,
     output: URL,
+    next: URL?,
     progress: @escaping @Sendable (Double) -> Void
   ) async throws -> InferenceResult {
     var needsRebuild = false
@@ -1106,6 +1010,12 @@ final class Worker: @unchecked Sendable {
       }
       let generation = frameGate?.closureGeneration ?? 0
       do {
+        if let core = backend as? CoreMLInferenceBackend, let next, options.prefetchOneFrame {
+          return try await core.upscale(input: input, output: output, next: { [control, frameGate] in
+            guard control.request == .none, frameGate?.isClosed != true else { return nil }
+            return next
+          }, progress: progress)
+        }
         return try await backend.upscale(input: input, output: output, progress: progress)
       } catch {
         guard let gate = frameGate, !(error is CancellationError), !Task.isCancelled,

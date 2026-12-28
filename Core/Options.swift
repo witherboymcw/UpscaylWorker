@@ -22,6 +22,8 @@ struct Options: Codable, Equatable {
   }
   var coreMLModel: String { aneModel ?? "anime_6B" }
 
+  var target: OutputSize?
+  var customSize: Bool?
   var scale = 2
   var modelName = "digital-art-4x"
   var tileSize = 0  // 0 = Auto; otherwise 64, 128, 256, 512
@@ -45,7 +47,7 @@ struct Options: Codable, Equatable {
   }
 
   var inferenceConfiguration: InferenceConfiguration {
-    InferenceConfiguration(scale: scale, tileSize: tileSize, device: device, modelName: modelName)
+    InferenceConfiguration(scale: scale, tileSize: tileSize, device: device, modelName: modelName, target: target)
   }
 }
 
@@ -58,11 +60,24 @@ enum StopMode: Sendable {
 }
 
 struct Metrics: Sendable, Equatable {
-  var status = "Idle"
+  var status = "Ready"
   var blobNumber = 0
   var currentFilename = ""
   var frameProgress: Double = 0
   var completed = 0
+  var secondsPerFrame = 0.0
+  var framesPerHour = 0.0
+  var outputLabel: String?
+
+  mutating func finishFrame(elapsed: Double, result: InferenceResult) {
+    completed += 1
+    secondsPerFrame = elapsed / Double(completed)
+    framesPerHour = elapsed > 0 ? 3600 * Double(completed) / elapsed : 0
+    outputLabel = "\(result.width) × \(result.height)"
+    frameProgress = 1
+    blobCompleted += 1
+    remaining = max(0, remaining - 1)
+  }
   var remaining = 0
   var skipped = 0
   var failed = 0
@@ -82,6 +97,8 @@ struct Metrics: Sendable, Equatable {
 
 final class Control: @unchecked Sendable {
   private let lock = NSLock()
+  // Set before launching a resumed worker. Only a completed frame samples this clock.
+  var previousSeconds: Double = 0
   private var _request: StopMode = .none
   private var _metrics = Metrics()
   private var _downBytes = 0

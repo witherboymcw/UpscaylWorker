@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -31,11 +32,13 @@ struct InferenceConfiguration: Sendable, Equatable {
   }
 
   let modelName: String
+  let target: OutputSize?
   let scale: Int
   let tileSize: Int
   let device: InferenceDevice
 
-  init(scale: Int = 2, tileSize: Int = 0, device: InferenceDevice = .automatic, modelName: String = "digital-art-4x") {
+  init(scale: Int = 2, tileSize: Int = 0, device: InferenceDevice = .automatic, modelName: String = "digital-art-4x", target: OutputSize? = nil) {
+    self.target = target
     self.modelName = modelName
     self.scale = scale == 4 ? 4 : 2
     self.tileSize = tileSize
@@ -74,6 +77,10 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
   let isMock = false
   #if canImport(UpscaylEngine)
     private let engine = UpscaleEngine()
+    private var size: OutputSize?
+    private var native = false
+    private let lock = NSLock()
+    private var cancelled = false
   #endif
 
   func prepare(configuration: InferenceConfiguration) async throws -> InferenceEngineInfo {
@@ -84,8 +91,11 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
       case .neuralEngine: throw Failure("Use Core ML for ANE inference")
       case .cpu: .cpu
       }
+      lock.withLock { cancelled = false }
+      size = configuration.target
+      native = configuration.scale == 4 && size == nil
       let cfg = UpscaleConfiguration(
-        scale: configuration.scale,
+        scale: 4,
         tileSize: configuration.tileSize,
         device: mappedDevice, modelName: configuration.modelName)
       let info = try await engine.prepare(configuration: cfg)
@@ -108,8 +118,28 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
     progress: @escaping @Sendable (Double) -> Void
   ) async throws -> InferenceResult {
     #if canImport(UpscaylEngine)
-      let res = try await engine.upscale(input: input, output: output, progress: progress)
-      return InferenceResult(width: res.width, height: res.height, elapsedSeconds: res.elapsedSeconds)
+      if native {
+        let res = try await engine.upscale(input: input, output: output, progress: progress)
+        return InferenceResult(width: res.width, height: res.height, elapsedSeconds: res.elapsedSeconds)
+      }
+      let start = Date()
+      guard let source = CGImageSourceCreateWithURL(input as CFURL,nil),
+        let props = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+        let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int
+      else { throw Failure("Missing image dimensions") }
+      let (ow,oh) = try (size ?? OutputSize(width:w*2,height:h*2)).resolve(w,h)
+      let temp = output.deletingLastPathComponent().appendingPathComponent(UUID().uuidString+".png")
+      defer { try? FileManager.default.removeItem(at:temp) }
+      _ = try await engine.upscale(input:input,output:temp) { progress($0*0.95) }
+      if lock.withLock({cancelled}) { throw CancellationError() }
+      guard let src = CGImageSourceCreateWithURL(temp as CFURL,nil),
+        let image = CGImageSourceCreateImageAtIndex(src,0,nil),
+        image.width == w*4, image.height == h*4 else { throw Failure("Unexpected native output size") }
+      let data = try resizePNG(image, width:ow,height:oh)
+      if lock.withLock({cancelled}) { throw CancellationError() }
+      try data.write(to:output,options:.withoutOverwriting)
+      progress(1)
+      return InferenceResult(width:ow,height:oh,elapsedSeconds:Date().timeIntervalSince(start))
     #else
       throw Failure(
         "UpscaylEngine is not linked in this build. Add Engine/Package.swift and regenerate the project."
@@ -119,6 +149,7 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
 
   nonisolated func cancel() {
     #if canImport(UpscaylEngine)
+      lock.withLock { cancelled = true }
       engine.cancel()
     #endif
   }

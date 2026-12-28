@@ -42,6 +42,7 @@ final class ContinuedProcessing {
 
   /// True while a submission is pending or running.
   var isActive: Bool { identifier != nil }
+  var hasExecutionGrant: Bool { task != nil }
 
   /// Submits a request for the running job. Call while the app is in the foreground.
   /// - Returns: a message when the system rejected the submission, otherwise nil.
@@ -124,6 +125,10 @@ final class ContinuedProcessing {
 
   @available(iOS 26.0, *)
   private func adopt(_ continued: BGContinuedProcessingTask) {
+    guard continued.identifier == identifier else {
+      continued.setTaskCompleted(success: false)
+      return
+    }
     task = continued
     continued.progress.totalUnitCount = unitsTotal
     continued.progress.completedUnitCount = min(unitsCompleted, unitsTotal)

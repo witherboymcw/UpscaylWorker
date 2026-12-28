@@ -21,12 +21,11 @@ import ImageIO
     for mode in ["ANE", "GPU", "Both"] {
       try store.mkdir(mode)
       for i in 0..<count {
-        let blob = "\(mode)/blob_\(i/2)"
-        try store.ensure(blob)
-        try store.write("\(blob)/frame_\(i).png", data: input)
+        try store.write("\(mode)/frame_\(i).png", data: input)
       }
       let workers = try ["GPU", "ANE"].filter { mode == "Both" || mode == $0 }.map { name in
         var options = Options()
+        options.blobSize = 2
         options.worker = "Test · " + name
         options.device = name == "GPU" ? .gpu : .neuralEngine
         let ncnn = name == "GPU" && CommandLine.arguments.contains("--ncnn")

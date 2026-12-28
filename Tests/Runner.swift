@@ -90,11 +90,14 @@ func testMockGuardrail() async throws {
   try check(failed, "MockInferenceBackend must refuse to run on non-disposable storage")
 }
 
-func testBlobCreationAndUpscaylWorkflow() async throws {
+func testLooseImageWorkflow() async throws {
   let tmp = try makeTempDir("workflow")
   defer { try? FileManager.default.removeItem(at: tmp) }
   let store = Disk(tmp, distributed: true, isDisposableTest: true)
   try store.mkdir("ep01")
+  try store.mkdir("ep01/blob_001")
+  try store.write("ep01/blob_001/ignored.png", data: validSmallPNG)
+  try store.write("ep01/blob_001/frame_001.png", data: validSmallPNG)
   for i in 1...5 {
     try store.write("ep01/frame_\(String(format: "%03d", i)).png", data: validSmallPNG)
   }
@@ -115,8 +118,7 @@ func testBlobCreationAndUpscaylWorkflow() async throws {
   let done = try store.list("ep01/done").filter(\.isPNG)
   try check(outs.count == 5, "Expected 5 upscaled PNGs, got \(outs.count)")
   try check(done.count == 5, "Expected 5 archived sources in done/, got \(done.count)")
-  let remainingBlobs = try store.list("ep01").filter { Worker.isBlobDirectory($0) }
-  try check(remainingBlobs.isEmpty, "Expected all blobs to be finalized and removed")
+  try check(try store.list("ep01/blob_001").count == 2, "Old input directories must stay untouched")
   try check(control.snapshot.completed == 5, "Expected completed count 5")
   try store.write("ep01 upscayl/.aus-tmp-hidden.png", data: validSmallPNG)
   let existing = try Worker(
@@ -163,7 +165,7 @@ func testIndependentBatchSizes(_ store: Storage) async throws {
   let entries = during ?? []
   try check(Set(entries.compactMap { Worker.claimDetails($0.name)?.worker }) == ["Worker 2", "Worker 4"], "Named claims")
   try check(Entry.sortedImages(entries).count == 3 && entries.filter { Worker.isWorkDirectory($0.name) }.count == 2
-    && !entries.contains(where: Worker.isBlobDirectory), "Only the two active batches may be reserved")
+    && !entries.contains { $0.name.hasPrefix("blob") }, "Only the two active batches may be reserved")
   try check(small.control.snapshot.completed == 2 && large.control.snapshot.completed == 4,
     "Each worker must take exactly one batch of its own size")
   try check(small.control.snapshot.sourceTotal == 9 && large.control.snapshot.sourceTotal == 9,
@@ -203,10 +205,8 @@ func testTwoWorkersCompeting() async throws {
     throw Failure("Expected a rescan signal for a vanished batch")
   } catch let error as IOFailure where error.code == ENOENT {}
   for b in 1...4 {
-    let blob = String(format: "show/blob_%03d", b)
-    try store.mkdir(blob)
     for f in 1...3 {
-      try store.write("\(blob)/img_\(b)_\(f).png", data: validSmallPNG)
+      try store.write("show/img_\(b)_\(f).png", data: validSmallPNG)
     }
   }
 
@@ -250,12 +250,10 @@ func testDuplicateAndExistingAndPartialPNGs() async throws {
   defer { try? FileManager.default.removeItem(at: tmp) }
   let store = Disk(tmp, distributed: true, isDisposableTest: true)
 
-  // 1. Duplicate case-insensitive filename across blobs
+  // 1. Duplicate case-insensitive filename in loose inputs
   try store.mkdir("dup")
-  try store.mkdir("dup/blob_001")
-  try store.mkdir("dup/blob_002")
-  try store.write("dup/blob_001/Frame.png", data: validSmallPNG)
-  try store.write("dup/blob_002/frame.JPG", data: validSmallPNG)
+  try store.write("dup/Frame.png", data: validSmallPNG)
+  try store.write("dup/frame.JPG", data: validSmallPNG)
   let wDup = try Worker(
     storage: store,
     inputFolder: "dup",
@@ -276,9 +274,8 @@ func testDuplicateAndExistingAndPartialPNGs() async throws {
 
   // 3. Existing output is preserved without overwriting
   try store.mkdir("existing")
-  try store.mkdir("existing/blob_001")
   try store.mkdir("existing upscayl")
-  try store.write("existing/blob_001/a.png", data: validSmallPNG)
+  try store.write("existing/a.png", data: validSmallPNG)
   try store.write("existing upscayl/a.png", data: validSmallPNG)
   let wExist = try Worker(
     storage: store,
@@ -298,9 +295,8 @@ func testInterruptedTransferAndRestartRecovery() async throws {
   defer { try? FileManager.default.removeItem(at: tmp) }
   let disk = Disk(tmp, distributed: true, isDisposableTest: true)
   try disk.mkdir("rec")
-  try disk.mkdir("rec/blob_001")
-  try disk.write("rec/blob_001/f1.png", data: validSmallPNG)
-  try disk.write("rec/blob_001/f2.png", data: validSmallPNG)
+  try disk.write("rec/f1.png", data: validSmallPNG)
+  try disk.write("rec/f2.png", data: validSmallPNG)
 
   let faulty = FaultyStorage(disk)
   faulty.failWriteFromFileAfter = 2 // Fail on 2nd frame upload with ECONNRESET
@@ -385,10 +381,8 @@ func testTemporaryDisconnectAndPrefetchRecovery() async throws {
   let disk = Disk(tmp, distributed: true, isDisposableTest: true)
   try disk.mkdir("show")
   for b in 1...2 {
-    let blob = String(format: "show/blob_%03d", b)
-    try disk.mkdir(blob)
     for f in 1...2 {
-      try disk.write("\(blob)/f_\(b)_\(f).png", data: validSmallPNG)
+      try disk.write("show/f_\(b)_\(f).png", data: validSmallPNG)
     }
   }
 
@@ -402,7 +396,10 @@ func testTemporaryDisconnectAndPrefetchRecovery() async throws {
     backend: MockInferenceBackend(processingDuration: 0.05))
 
   let disconnectTask = Task {
-    try await Task.sleep(nanoseconds: 120_000_000)
+    for _ in 0..<500 {
+      if !worker.control.snapshot.currentFilename.isEmpty { break }
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
     flaky.setDisconnected(true)
     try await Task.sleep(nanoseconds: 1_500_000_000)
     flaky.setDisconnected(false)
@@ -450,14 +447,13 @@ func testSplitWaitAndCopyOnlyGuard() async throws {
   try check(try disk.info("frames/.aus-split") != nil, "Removed another worker's lock")
 }
 
-func testSafeCancellationReleasesBlob() async throws {
+func testSafeCancellationReleasesBatch() async throws {
   let tmp = try makeTempDir("cancel")
   defer { try? FileManager.default.removeItem(at: tmp) }
   let store = Disk(tmp, distributed: true, isDisposableTest: true)
   try store.mkdir("can")
-  try store.mkdir("can/blob_001")
   for i in 1...4 {
-    try store.write("can/blob_001/f\(i).png", data: validSmallPNG)
+    try store.write("can/f\(i).png", data: validSmallPNG)
   }
 
   let control = Control()
@@ -471,14 +467,17 @@ func testSafeCancellationReleasesBlob() async throws {
     backend: backend)
 
   let task = Task { try await worker.run() }
-  try await Task.sleep(nanoseconds: 50_000_000)
+  for _ in 0..<300 {
+    if !control.snapshot.currentFilename.isEmpty { break }
+    try await Task.sleep(nanoseconds: 10_000_000)
+  }
+  try check(!control.snapshot.currentFilename.isEmpty, "Expected an active claim")
   control.request = .stop
   _ = try? await task.value
 
-  // Blob should be released back to blob_001
-  let blobs = try store.list("can").filter { Worker.isBlobDirectory($0) }
+  let loose = Entry.sortedImages(try store.list("can"))
   let workDirs = try store.list("can").filter { Worker.isWorkDirectory($0.name) }
-  try check(blobs.count == 1 && workDirs.isEmpty, "Cancelled stop must release blob_001 back")
+  try check(loose.count == 4 && workDirs.isEmpty, "Stop must return loose inputs")
 }
 
 func testSMB2Loopback() async throws {
@@ -497,9 +496,8 @@ func testSMB2Loopback() async throws {
 
   try await testIndependentBatchSizes(net)
   try net.mkdir("smb_job")
-  try net.mkdir("smb_job/blob_001")
-  try net.write("smb_job/blob_001/空 01.png", data: validSmallPNG)
-  try net.write("smb_job/blob_001/frame 02.png", data: validSmallPNG)
+  try net.write("smb_job/空 01.png", data: validSmallPNG)
+  try net.write("smb_job/frame 02.png", data: validSmallPNG)
 
   let worker = try Worker(
     storage: net,
@@ -594,9 +592,8 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
   defer { try? FileManager.default.removeItem(at: tmp) }
   let store = Disk(tmp, distributed: true, isDisposableTest: true)
   try store.mkdir("gpu")
-  try store.mkdir("gpu/blob_001")
   for i in 1...3 {
-    try store.write("gpu/blob_001/f\(i).png", data: validSmallPNG)
+    try store.write("gpu/f\(i).png", data: validSmallPNG)
   }
 
   let gate = FrameGate()
@@ -635,6 +632,44 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
   try check(backend.prepareCount >= 2, "The revoked backend must be rebuilt before the retry")
 }
 
+func testResizeAndRates() throws {
+  var o = Options()
+  try check(o.outputPreset == .double, "Legacy scale")
+  o.outputPreset = .uhd
+  let box = o.target!
+  try check(try box.resolve(2560,1440) == (3840,2160), "1440p to 4K")
+  try check(try box.resolve(1440,2560) == (1215,2160), "Portrait fit")
+  o.outputPreset = .custom
+  o.target = OutputSize(width: 1051,height:723,preserveAspect:false)
+  let saved = try JSONDecoder().decode(Options.self,from:JSONEncoder().encode(o))
+  try check(saved.outputPreset == .custom && saved.target == o.target, "Custom dimensions not retained")
+  try check(try saved.target!.resolve(600,400) == (1051,723), "Exact dimensions")
+  var rejected = false
+  do { _ = try box.resolve(320,200) } catch { rejected = true }
+  try check(rejected, "Exceeded native resolution")
+  o.outputPreset = .native
+  try check(o.target == nil && o.scale == 4, "4x must reset custom size")
+  for width in [641, 3840, 5120, 7219, 10240] {
+    var coverage = [Float](repeating: 0, count: width)
+    for start in [0,480,960,1440,1920,2048] {
+      let axis = LanczosAxis(input:10240,output:width,start:start*4,length:2048)
+      for s in axis.samples {
+        try check(s.first >= 0 && s.first+s.weights.count <= 2048, "Filter exceeds tile")
+        try check(abs(s.weights.reduce(0,+)-1) < 0.00001, "Filter changed brightness")
+        coverage[s.index] += s.blend
+      }
+    }
+    try check(coverage.allSatisfy { $0 > 0 }, "Gap at tile boundary")
+  }
+  let result = InferenceResult(width: 3840,height:2160,elapsedSeconds:1)
+  var metrics = Metrics()
+  metrics.finishFrame(elapsed: 5,result: result)
+  metrics.frameProgress = 0.9
+  try check(metrics.secondsPerFrame == 5 && metrics.framesPerHour == 720, "Partial frame affected rate")
+  metrics.finishFrame(elapsed: 12,result: result)
+  try check(metrics.secondsPerFrame == 6 && metrics.framesPerHour == 600, "Frame did not update rate")
+}
+
 @main struct Runner {
   static func main() async {
     let args = CommandLine.arguments
@@ -655,9 +690,10 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
           try check(saved.newJobMode == "GPU" && !saved.usesCoreMLGPU
             && saved.coreMLModel == "animevideo", "Explicit worker settings were lost")
         }
+        try testResizeAndRates()
         try await testSplitWaitAndCopyOnlyGuard()
         try await testMockGuardrail()
-        try await testBlobCreationAndUpscaylWorkflow()
+        try await testLooseImageWorkflow()
         let batchRoot = try makeTempDir("batchRoot")
         defer { try? FileManager.default.removeItem(at: batchRoot) }
         try await testIndependentBatchSizes(Disk(batchRoot, distributed: true, isDisposableTest: true))
@@ -665,7 +701,7 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
         try await testDuplicateAndExistingAndPartialPNGs()
         try await testInterruptedTransferAndRestartRecovery()
         try await testTemporaryDisconnectAndPrefetchRecovery()
-        try await testSafeCancellationReleasesBlob()
+        try await testSafeCancellationReleasesBatch()
         try await testFrameGateHoldsAndReleases()
         try await testFrameRetriesAfterBackgroundGPURevocation()
         print("PASS all core protocol, race, recovery, and cancellation tests")
