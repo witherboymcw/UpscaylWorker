@@ -2,6 +2,9 @@ import CoreGraphics
 import CoreML
 import Foundation
 import ImageIO
+#if os(iOS)
+import os
+#endif
 
 func makeBackend(for options: Options) -> InferenceBackend {
   if options.device == .neuralEngine || options.usesCoreMLGPU { return CoreMLInferenceBackend() }
@@ -12,15 +15,16 @@ actor CoreMLInferenceBackend: InferenceBackend {
   nonisolated let isMock = false
   static let names = ["general", "animevideo", "anime_6B", "x4plus"]
   private let directory: URL?
-  private var model: MLModel?
-  private var inputKey = "", outputKey = ""
+  private var predictor: Predictor?
   private var scale = 2
   private var target: OutputSize?
   private var cached: (URL, Task<Tile?, Never>)?
   // Prediction is serialized: the next call consumes or drains the one outstanding task.
   private struct Predictor: @unchecked Sendable {
     let model: MLModel
-    let inputKey: String
+    let lock = NSLock()
+    let tensor: MLMultiArray
+    let provider: MLDictionaryFeatureProvider
     let outputKey: String
   }
   private struct Tile: @unchecked Sendable {
@@ -32,6 +36,19 @@ actor CoreMLInferenceBackend: InferenceBackend {
     var value = false
   }
   private let flag = Flag()
+  #if os(iOS)
+  private static let pauseUntil = OSAllocatedUnfairLock(initialState: 0.0)
+  static func memoryWarning() {
+    pauseUntil.withLock { $0 = ProcessInfo.processInfo.systemUptime + 30 }
+  }
+  #endif
+  private nonisolated var mayPrefetch: Bool {
+    #if os(iOS)
+    guard Self.pauseUntil.withLock({ $0 <= ProcessInfo.processInfo.systemUptime }),
+      os_proc_available_memory() >= 384 << 20 else { return false }
+    #endif
+    return ProcessInfo.processInfo.physicalMemory >= 4_000_000_000
+  }
   init(directory: URL? = nil) { self.directory = directory }
   nonisolated func cancel() { flag.lock.withLock { flag.value = true } }
   private nonisolated func check() throws {
@@ -39,7 +56,7 @@ actor CoreMLInferenceBackend: InferenceBackend {
   }
   func shutdown() async {
     await discardPrefetch()
-    model = nil
+    predictor = nil
   }
 
   private func discardPrefetch() async {
@@ -89,12 +106,14 @@ actor CoreMLInferenceBackend: InferenceBackend {
       else { throw Failure("Unexpected Core ML tensor: \(features)") }
       return feature.key
     }
-    inputKey = try key(loaded.modelDescription.inputDescriptionsByName, 522)
-    outputKey = try key(loaded.modelDescription.outputDescriptionsByName, 2088)
+    let inputKey = try key(loaded.modelDescription.inputDescriptionsByName, 522)
+    let outputKey = try key(loaded.modelDescription.outputDescriptionsByName, 2088)
     scale = c.scale
     target = c.target
     cached = nil
-    model = loaded
+    let tensor = try MLMultiArray(shape: [1, 3, 522, 522], dataType: .float16)
+    let provider = try MLDictionaryFeatureProvider(dictionary: [inputKey: tensor])
+    predictor = Predictor(model: loaded, tensor: tensor, provider: provider, outputKey: outputKey)
     return InferenceEngineInfo(
       deviceName: coverage, backend: "Core ML", modelName: c.modelName,
       supportsGPU: gpu, supportsCPU: false)
@@ -126,14 +145,14 @@ actor CoreMLInferenceBackend: InferenceBackend {
   ) async throws -> InferenceResult {
     let start = Date()
     try check()
-    guard let model, let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+    guard let predictor, let source = CGImageSourceCreateWithURL(input as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
     else { throw Failure("Missing model or unreadable input") }
     let w = image.width
     let h = image.height
     let (ow, oh) = try (target ?? OutputSize(width: w * scale, height: h * scale)).resolve(w, h)
     guard ow > 0, oh > 0, ow <= 80_000_000 / oh else {
-      throw Failure("Image exceeds Core ML frame limit")
+      throw Failure("Image exceeds the Core ML size limit")
     }
     let src = try bitmap(image, w, h)
     let renderer = TileRenderer(try bitmap(image, ow, oh), w: w, h: h)
@@ -142,12 +161,15 @@ actor CoreMLInferenceBackend: InferenceBackend {
     let count = xs.count * ys.count
     var done = 0
     var cpu: Task<Void, Error>?
-    let predictor = Predictor(model: model, inputKey: inputKey, outputKey: outputKey)
     if cached?.0 != input { await discardPrefetch() }
     do {
       for y in ys {
         for x in xs {
           try check()
+          if cpu != nil && !mayPrefetch {
+            try await cpu?.value
+            cpu = nil
+          }
           let tile: Tile
           if done == 0, let previous = cached {
             cached = nil
@@ -160,7 +182,7 @@ actor CoreMLInferenceBackend: InferenceBackend {
           // Let the previous CPU pass overlap this prediction, but never queue
           // an entire frame's predictions or write the same overlap concurrently.
           try await cpu?.value
-          cpu = Task.detached(priority: .userInitiated) { [self] in
+          cpu = Task.detached(priority: .worker) { [self] in
             try renderer.consume(tile.values, x: x, y: y, check: check)
           }
           done += 1
@@ -170,8 +192,8 @@ actor CoreMLInferenceBackend: InferenceBackend {
       try check()
       // Only speculate one tile inside this claim. The worker rechecks the
       // frame gate and stop controls before using it. No future output is written.
-      if let nextInput = next?(), ProcessInfo.processInfo.physicalMemory >= 4_000_000_000 {
-        let task = Task.detached(priority: .userInitiated) { [self] () -> Tile? in
+      if let nextInput = next?(), mayPrefetch {
+        let task = Task.detached(priority: .worker) { [self] () -> Tile? in
           try? autoreleasepool {
             try check()
             guard let source = CGImageSourceCreateWithURL(nextInput as CFURL, nil),
@@ -180,7 +202,7 @@ actor CoreMLInferenceBackend: InferenceBackend {
             else { return nil }
             let nextSource = try bitmap(image, image.width, image.height)
             try check()
-            guard next?() == nextInput else { return nil }
+            guard mayPrefetch, next?() == nextInput else { return nil }
             return try predict(predictor, nextSource, 0, 0)
           }
         }
@@ -215,12 +237,16 @@ actor CoreMLInferenceBackend: InferenceBackend {
   private nonisolated func predict(_ predictor: Predictor, _ src: CGContext, _ x: Int, _ y: Int)
     throws -> Tile
   {
-    try autoreleasepool {
+    // The speculative task and the actor share one reusable tensor.
+    predictor.lock.lock()
+    defer { predictor.lock.unlock() }
+    try check()
+    return try autoreleasepool {
       let w = src.width
       let h = src.height
       let rgba = src.data!.assumingMemoryBound(to: UInt8.self)
-      let tensor = try MLMultiArray(shape: [1, 3, 522, 522], dataType: .float16)
-      let provider = try MLDictionaryFeatureProvider(dictionary: [predictor.inputKey: tensor])
+      let tensor = predictor.tensor
+      let provider = predictor.provider
       let tw = min(w, 512)
       let th = min(h, 512)
       let p = tensor.dataPointer.assumingMemoryBound(to: Float16.self)

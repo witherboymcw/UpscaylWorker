@@ -1,9 +1,72 @@
 #if os(iOS)
 import BackgroundTasks
+import os
 #else
+import IOKit
 import IOKit.ps
+import Darwin
 
 import Foundation
+
+private actor MacThermals {
+  private var connection: io_connect_t = 0
+
+  init?() {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+    guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
+    guard IOServiceOpen(service, mach_task_self_, 0, &connection) == KERN_SUCCESS else { return nil }
+  }
+
+  deinit {
+    if connection != 0 { IOServiceClose(connection) }
+  }
+
+  private lazy var sensors = discoverSensors()
+
+  func hottestCelsius() -> Int? {
+    let peak = sensors.compactMap { key -> Float? in
+      guard let reply = call(command: 5, key: key) else { return nil }
+      let value = reply.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 48, as: Float.self) }
+      return (1...125).contains(value) ? value : nil
+    }.max()
+    return peak.map { Int($0.rounded()) }
+  }
+
+  private func discoverSensors() -> [UInt32] {
+    // Apple silicon exposes different keys per chip. Cache the keys, never the readings.
+    var keys: [UInt32] = []
+    for index in UInt32(0)..<16384 {
+      guard let reply = call(command: 8, index: index) else { break }
+      guard reply[3] == 0x54 else { continue } // 'T' in the native-endian key
+      let name = String(decoding: reply[0..<4].reversed(), as: UTF8.self)
+      // Die aggregates and numbered on-chip sensors. Exclude board, battery,
+      // proximity and thermal headroom keys, which aren't die temperatures.
+      let numbered = name.range(
+        of: "^T[pegnsdhm][0-9][0-9A-Za-z]$", options: .regularExpression) != nil
+      guard !["Ts0P", "Ts1P"].contains(name),
+        numbered || ["TCMz", "TCMb", "TCDX"].contains(name) else { continue }
+      keys.append(reply.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+    }
+    return keys
+  }
+
+  private func call(command: UInt8, key: UInt32 = 0, index: UInt32 = 0) -> [UInt8]? {
+    // AppleSMC method 2 uses the same 80-byte layout for requests and replies.
+    var request = [UInt8](repeating: 0, count: 80)
+    var reply = request
+    var size = reply.count
+    request.withUnsafeMutableBytes {
+      $0.storeBytes(of: key, as: UInt32.self)
+      $0.storeBytes(of: UInt32(4), toByteOffset: 28, as: UInt32.self) // Float size
+      $0[42] = command // 5 reads a value, 8 looks up a key by index
+      $0.storeBytes(of: index, toByteOffset: 44, as: UInt32.self)
+    }
+    guard IOConnectCallStructMethod(connection, 2, request, request.count, &reply, &size)
+      == KERN_SUCCESS, size >= 52, reply[40] == 0 else { return nil }
+    return reply
+  }
+}
 
 struct MacPower: Equatable {
   let external: Bool
@@ -47,14 +110,51 @@ struct MacPower: Equatable {
 import Darwin
 import SwiftUI
 
+// Use installed RAM, not fluctuating free memory, so a queued job retains its worker.
+struct WorkerPolicy {
+  let exclusive: Bool
+  let jobs: [Job]
+
+  init(jobs: [Job], physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+    exclusive = physicalMemory <= 5 * 1024 * 1024 * 1024
+    self.jobs = jobs
+  }
+
+  func blocksAssignment(ane: Bool) -> Bool {
+    exclusive && jobs.contains {
+      $0.cleared != true && ($0.state == .active || $0.state == .pending) && ($0.ane == true) != ane
+    }
+  }
+
+  func allowsStart(_ job: Job) -> Bool {
+    guard exclusive else { return true }
+    if jobs.contains(where: { $0.state == .active }) { return false }
+    // A pre-existing mixed queue must still be able to drain in queue order.
+    if job.state == .pending { return true }
+    return !blocksAssignment(ane: job.ane == true)
+  }
+
+  func queueMode(_ requested: String, adoption: String?) -> String {
+    guard exclusive, requested == "Both" else { return requested }
+    if let adoption { return adoption.hasSuffix(" · ANE") ? "ANE" : "GPU" }
+    return blocksAssignment(ane: false) ? "ANE" : "GPU"
+  }
+}
+
 @MainActor final class Model: ObservableObject {
   @Published var library = Library()
   @Published var problem: String?
+  struct GPUStartPrompt {
+    let jobID: UUID
+    let together: Bool
+  }
+  @Published var gpuStartPrompt: GPUStartPrompt?
   struct WorkerSlot: Identifiable {
     let id: UUID
     let ane: Bool
     let control = Control()
     let gate = FrameGate()
+    var batchFolder = ""
     let started = Date()
     let base: Int
     var elapsed: Int { base + Int(Date().timeIntervalSince(started)) }
@@ -77,8 +177,36 @@ import SwiftUI
   }
   #endif
   @Published var memory = 0
+  #if os(macOS)
+  private let thermals = MacThermals()
+  @Published private(set) var temperature: Int?
+  #endif
   @Published var pausedReason: String?
-  @Published var section = 0
+  enum Assignment {
+    case gpu, npu
+    var name: String { self == .gpu ? "GPU" : "NPU" }
+    var available: Bool {
+      if #available(iOS 18, macOS 15, *) { return true }
+      return self == .gpu
+    }
+  }
+  var workerPolicy: WorkerPolicy { WorkerPolicy(jobs: library.jobs) }
+
+  private func allowAssignment(ane: Bool) -> Bool {
+    guard workerPolicy.blocksAssignment(ane: ane) else { return true }
+    problem = "This device can use one worker at a time. Finish or clear the other worker’s pending jobs first."
+    return false
+  }
+
+  func assignmentTitle(_ target: Assignment) -> String {
+    let busy = slots.contains { $0.ane == (target == .npu) }
+    return (busy ? "Queue " : "Assign ") + target.name
+  }
+  var sourceTitle: String? { assignment.map { assignmentTitle($0) } }
+  @Published var assignment: Assignment?
+  @Published var section = 0 {
+    didSet { if section != 1 { assignment = nil } }
+  }
   @Published var pendingAction = ""
 
   private var previous = Date()
@@ -135,6 +263,14 @@ import SwiftUI
   }
 
   init() {
+    #if os(macOS)
+    // Match a normal process launched via nice -n 19, without a QoS clamp.
+    if setpriority(PRIO_PROCESS, 0, 19) != 0 {
+      problem = "Could not set process niceness to 19: " + String(cString: strerror(errno))
+    }
+    #elseif os(iOS)
+    TaskPriority.setWorkerForeground(UIApplication.shared.applicationState != .background)
+    #endif
 #if os(iOS)
     UIDevice.current.isBatteryMonitoringEnabled = true
 #endif
@@ -183,6 +319,53 @@ import SwiftUI
     } catch {
       problem = error.localizedDescription
       stop(.pause)
+    }
+  }
+
+  func saveConnection(_ server: Server, credentials: Credentials, reset: Bool) throws {
+    guard !readOnly else { throw Failure("The queue is read-only.") }
+    var destination = server
+    if reset { destination.id = UUID() }
+    var updated = library
+    let removed = try updated.updateConnection(destination, replacing: server.id)
+    let previous = job?.id
+    let existing = library.servers.contains { $0.id == destination.id }
+    let original = existing ? try? Vault.read(destination.id) : nil
+    try Vault.save(credentials, destination.id)
+    do {
+      try updated.save()
+    } catch {
+      if let original { try Vault.save(original, destination.id) }
+      else if !existing { Vault.remove(destination.id) }
+      throw error
+    }
+    library = updated
+    dirty = false
+    guard reset else { return }
+
+    let ids = Set(removed.map(\.id))
+    if let selected, ids.contains(selected) { self.selected = nil }
+    if let id = resumeAfterResource, ids.contains(id) {
+      resumeAfterResource = nil
+      pausedReason = nil
+    }
+    if let otherResume, ids.contains(otherResume) { self.otherResume = nil }
+    if !running, let previous, ids.contains(previous) {
+      metrics = Metrics()
+      elapsed = 0
+      up = 0
+      down = 0
+      pausedReason = nil
+    }
+    // Only remove app-owned job directories after the new queue is on disk.
+    var failures = [String]()
+    if !Vault.remove(server.id) { failures.append("the old Keychain entry") }
+    for job in removed where FileManager.default.fileExists(atPath: job.folder.path) {
+      do { try FileManager.default.removeItem(at: job.folder) }
+      catch { failures.append(job.folder.path) }
+    }
+    if !failures.isEmpty {
+      problem = "Connection saved. Could not remove " + failures.joined(separator: ", ")
     }
   }
 
@@ -245,6 +428,8 @@ import SwiftUI
 
   func restoreTask(_ id: UUID) {
     guard !readOnly else { return }
+    if let job = library.jobs.first(where: { $0.id == id }), job.state == .pending,
+      !allowAssignment(ane: job.ane == true) { return }
     library.restoreTask(id)
     save()
   }
@@ -273,8 +458,10 @@ import SwiftUI
       let jobID = last.jobID,
       let idx = library.jobs.firstIndex(where: {
         $0.id == jobID && $0.state != .completed && Self.activeClaim($0) == last.workName
+          && matchesAssignment($0)
       })
     {
+      guard allowAssignment(ane: library.jobs[idx].ane == true) else { return }
       library.jobs[idx].cleared = nil
       selected = jobID
       if !running {
@@ -299,19 +486,25 @@ import SwiftUI
     enqueueFolders([place], adoption: adoption)
   }
 
+  private func matchesAssignment(_ job: Job) -> Bool {
+    assignment == nil || (job.ane == true) == (assignment == .npu)
+  }
+
   func hasUnfinishedJob(_ place: Location) -> Bool {
     library.jobs.contains {
       $0.cleared != true && $0.state != .completed &&
         $0.location.server?.id == place.server?.id &&
-        $0.location.bookmark == place.bookmark && $0.location.path == place.path
+        $0.location.bookmark == place.bookmark && $0.location.path == place.path && matchesAssignment($0)
     }
   }
 
   func enqueueFolders(_ places: [Location], adoption: String? = nil) {
     guard !readOnly, !places.isEmpty else { return }
+    let requested = assignment.map { $0 == .npu ? "ANE" : "GPU" } ?? library.options.newJobMode
+    let mode = workerPolicy.queueMode(requested, adoption: adoption)
+    let useANE = mode == "ANE" || (adoption?.hasSuffix(" · ANE") == true && mode == "Both")
+    guard allowAssignment(ane: useANE) else { return }
     for place in places {
-      let mode = library.options.newJobMode
-      let useANE = mode == "ANE" || (adoption?.hasSuffix(" · ANE") == true && mode == "Both")
       library.jobs.append(Job(location: place, ane: useANE, adoption: adoption))
       if mode == "Both", adoption == nil {
         library.jobs.append(Job(location: place, ane: true))
@@ -331,6 +524,9 @@ import SwiftUI
   }
 
   func rememberClaim(_ job: Job, _ workName: String?) {
+    if let index = slots.firstIndex(where: { $0.id == job.id }) {
+      slots[index].batchFolder = workName ?? ""
+    }
     if let workName, !workName.isEmpty {
       if library.lastClaim?.jobID != job.id || library.lastClaim?.workName != workName {
         library.continueDismissed = nil
@@ -349,14 +545,15 @@ import SwiftUI
     if let jobID = last.jobID,
       let idx = library.jobs.firstIndex(where: { $0.id == jobID && $0.state != .completed })
     {
+      guard allowAssignment(ane: library.jobs[idx].ane == true) else { return }
       library.jobs[idx].cleared = nil
       selected = jobID
       section = 0
       save()
-      start(jobID)
+      requestStart(jobID)
     } else {
       enqueue(last.location, adoption: last.workName)
-      start()
+      if problem == nil { requestStart() }
     }
   }
 
@@ -365,7 +562,69 @@ import SwiftUI
   }
 
   func canStart(_ job: Job) -> Bool {
-    pendingAction.isEmpty && !slots.contains { $0.ane == (job.ane == true) }
+    pendingAction.isEmpty && workerPolicy.allowsStart(job)
+      && !slots.contains { workerPolicy.exclusive || $0.ane == (job.ane == true) }
+  }
+
+  func requestStart(_ id: UUID? = nil, together: Bool = true) {
+    guard !readOnly, pendingAction.isEmpty,
+      let job = library.queued.first(where: {
+        id == nil ? $0.state == .pending && canStart($0) : $0.id == id && $0.state != .completed && $0.state != .active
+      }), canStart(job) else { return }
+
+    let anotherNPUTask = library.queued.contains {
+      $0.id != job.id && $0.cleared != true && $0.ane == true
+        && ($0.state == .active || $0.state == .pending)
+    }
+    let blocksNPUAssignment = WorkerPolicy(
+      jobs: library.jobs.filter { $0.id != job.id },
+      physicalMemory: ProcessInfo.processInfo.physicalMemory
+    ).blocksAssignment(ane: true)
+    guard job.ane != true, library.options.usesCoreMLGPU,
+      Assignment.npu.available, !anotherNPUTask, !blocksNPUAssignment
+    else {
+      start(job.id, together: together)
+      return
+    }
+    gpuStartPrompt = GPUStartPrompt(jobID: job.id, together: together)
+  }
+
+  func startPromptOnNPU() {
+    guard let prompt = gpuStartPrompt,
+      let index = library.jobs.firstIndex(where: { $0.id == prompt.jobID && $0.state != .active })
+    else {
+      gpuStartPrompt = nil
+      return
+    }
+    gpuStartPrompt = nil
+    let otherJobs = library.jobs.filter { $0.id != prompt.jobID }
+    guard !WorkerPolicy(jobs: otherJobs).blocksAssignment(ane: true) else {
+      problem = "This device can use one worker at a time. Finish or clear the other worker’s pending jobs first."
+      return
+    }
+    library.jobs[index].ane = true
+    save()
+    start(prompt.jobID, together: prompt.together)
+  }
+
+  func startPromptOnGPU() {
+    guard let prompt = gpuStartPrompt else { return }
+    gpuStartPrompt = nil
+    start(prompt.jobID, together: prompt.together)
+  }
+
+  func startPromptOnBoth() {
+    guard let prompt = gpuStartPrompt, !workerPolicy.exclusive,
+      let job = library.jobs.first(where: { $0.id == prompt.jobID && $0.state != .active })
+    else {
+      gpuStartPrompt = nil
+      return
+    }
+    let npuJob = Job(location: job.location, ane: true)
+    library.jobs.append(npuJob)
+    gpuStartPrompt = nil
+    save()
+    start(job.id)
   }
 
   func start(_ id: UUID? = nil, together: Bool = true) {
@@ -375,7 +634,7 @@ import SwiftUI
     guard !readOnly, pendingAction.isEmpty,
       let job = library.queued.first(where: {
         id == nil ? $0.state == .pending && canStart($0) : $0.id == id && $0.state != .completed && $0.state != .active
-      }), !slots.contains(where: { $0.ane == (job.ane == true) }) else { return }
+      }), canStart(job) else { return }
     if let reason = resourceBlock {
       pausedReason = reason
       resumeAfterResource = job.id
@@ -384,7 +643,7 @@ import SwiftUI
     pausedReason = nil
     resumeAfterResource = nil
     launch(job)
-    guard together else { return }
+    guard together, !workerPolicy.exclusive else { return }
     if let peer = library.queued.first(where: {
       $0.location.id == job.location.id && canStart($0) &&
         ($0.state == .pending || ($0.state == .paused && job.state == .paused))
@@ -395,7 +654,7 @@ import SwiftUI
 
   private func launch(_ job: Job) {
     let ane = job.ane == true
-    guard !slots.contains(where: { $0.ane == ane }),
+    guard canStart(job),
       let idx = library.jobs.firstIndex(where: { $0.id == job.id && $0.state != .active }) else { return }
     let first = !running
     let slot = WorkerSlot(id: job.id, ane: ane, base: job.seconds)
@@ -404,16 +663,10 @@ import SwiftUI
     library.jobs[idx].state = .active
     library.jobs[idx].issue = nil
     pendingAction = ""
-    var settings = library.options
+    var settings = library.options.configuredForWorker(ane: ane)
     var owner = workerName
     while owner.utf8.count > 224 { owner.removeLast() }
     settings.worker = owner + " · " + slot.label
-    if ane || settings.usesCoreMLGPU {
-      settings.device = ane ? .neuralEngine : .gpu
-      settings.tileSize = 512
-      if ane { settings.blobSize = settings.aneBatchSize ?? settings.blobSize }
-      settings.modelName = settings.coreMLModel
-    }
     let options = settings
     let token = slot.control
     token.previousSeconds = Double(slot.base)
@@ -452,8 +705,9 @@ import SwiftUI
     }
     let frameGate = slot.gate
 
-    Task {
-      let result = await Task.detached(priority: .userInitiated) { () -> Result<Void, Error> in
+    // Keep the long-lived coordinator from elevating later background work.
+    Task(priority: .workerCoordinator) {
+      let result = await Task.detached(priority: .workerCoordinator) { () -> Result<Void, Error> in
         do {
           let (store, inputFolder) = try job.location.open(
             timeoutSeconds: Int32(options.networkTimeoutSeconds),
@@ -529,7 +783,9 @@ import SwiftUI
         library.jobs[idx].state = .completed
         library.jobs[idx].adoption = nil
         event("Completed \(library.jobs[idx].location.source)")
-        if let next = library.queued.first(where: { $0.state == .pending && ($0.ane == true) == slot.ane }) {
+        if let next = library.queued.first(where: {
+          $0.state == .pending && (workerPolicy.exclusive || ($0.ane == true) == slot.ane)
+        }) {
           save()
           if resourceBlock == nil { launch(next) } else { start(next.id) }
           return
@@ -567,7 +823,7 @@ import SwiftUI
     }
     switch mode {
     case .pause: pendingAction = "Pausing..."
-    case .finishFrame: pendingAction = "Finishing frame..."
+    case .finishFrame: pendingAction = "Finishing image..."
     case .finishBlob: pendingAction = "Finishing batch..."
     case .stop: pendingAction = "Stopping..."
     case .none: pendingAction = ""
@@ -576,6 +832,10 @@ import SwiftUI
 
   func tick() {
     #if os(macOS)
+    Task {
+      let degrees = await thermals?.hottestCelsius()
+      if temperature != degrees { temperature = degrees }
+    }
     refreshPower()
     #endif
     var info = mach_task_basic_info()
@@ -645,6 +905,7 @@ import SwiftUI
   /// switcher only make the scene inactive, which does not reach this path and never
   /// interrupts processing.
   func background() {
+    TaskPriority.setWorkerForeground(false)
     guard running else { return }
     inBackground = true
     save()
@@ -659,6 +920,7 @@ import SwiftUI
   }
 
   func foreground() {
+    TaskPriority.setWorkerForeground(true)
     inBackground = false
     if assertion != .invalid {
       UIApplication.shared.endBackgroundTask(assertion)
@@ -677,7 +939,7 @@ import SwiftUI
     }
     guard running, inBackground else { return }
     applyFrameGate()
-    event("Background time ended; the current frame continues when the app is in the foreground")
+    event("Background time ended; the current image continues when the app is in the foreground")
   }
 
   private func continuationEnded(_ end: ContinuedProcessing.End) {
@@ -690,7 +952,7 @@ import SwiftUI
     case .expired:
       applyFrameGate()
       if inBackground {
-        event("System ended the background task; holding the current frame")
+        event("System ended the background task; holding the current image")
       } else {
         event("System ended the background task; continuing in the foreground")
         submitContinuation()
@@ -750,9 +1012,13 @@ import SwiftUI
 
   func pressure() {
     event("Memory warning received (\(bytes(memory)))")
-    if running && library.options.prefetchOneFrame {
-      // Log pressure; Worker bounds buffers to 1 frame + 1 compressed prefetch.
+    #if os(iOS)
+    CoreMLInferenceBackend.memoryWarning()
+    if running, pendingAction.isEmpty, os_proc_available_memory() < 128 << 20 {
+      pausedReason = "Paused for low memory"
+      stop(.pause)
     }
+    #endif
   }
 
   func temporaryStorageBytes() -> Int {

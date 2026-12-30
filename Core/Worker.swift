@@ -109,7 +109,18 @@ final class Worker: @unchecked Sendable {
 
   private var started = ContinuousClock.now
 
+  // Only set after all pending uploads for this claim have finished.
+  // The next claim starts after the previous sync coordinator exits.
+  private var idlePath: String?
+
   func run() async throws {
+    defer {
+      if let path = idlePath, journal.claim == nil {
+        do { try storage.remove(path, directory: true) }
+        catch { report("Could not remove idle folder " + path + ": " + error.localizedDescription) }
+        idlePath = nil
+      }
+    }
     started = .now
     if backend.isMock && !storage.isDisposableTest {
       throw Failure("Mock inference backend cannot run on non-disposable production workloads.")
@@ -485,7 +496,20 @@ final class Worker: @unchecked Sendable {
     journal.claim = ActiveClaimRecord(blobName: workName, workName: workName,
       state: .claiming, stagingDir: nil, updatedAt: Date())
     try journal.save(to: journalFolder)
-    try storage.mkdir(workPath)
+    if let old = idlePath {
+      guard try storage.list(old).isEmpty else { throw Failure("Unexpected files in " + old) }
+      do {
+        try storage.move(old, workPath, replace: false)
+      } catch let fault as IOFailure where fault.transient {
+        // SMB can lose the reply after the server completes the rename.
+        guard try storage.info(old) == nil,
+              try storage.info(workPath)?.kind == .directory,
+              try storage.list(workPath).isEmpty else { throw fault }
+      }
+      idlePath = nil
+    } else {
+      try storage.mkdir(workPath)
+    }
     for (index, image) in candidates.enumerated() {
       if control.request == .stop { break }
       control.updateMetrics { $0.status = "Claiming image \(index + 1) of \(candidates.count)" }
@@ -592,7 +616,11 @@ final class Worker: @unchecked Sendable {
         self?.runLoop()
       }
       t.name = "aus-nas-sync"
-      t.qualityOfService = .utility
+      #if os(macOS)
+      t.qualityOfService = .default
+      #else
+      t.qualityOfService = TaskPriority.worker == .background ? .background : .userInitiated
+      #endif
       self.thread = t
       t.start()
     }
@@ -815,7 +843,9 @@ final class Worker: @unchecked Sendable {
       }
       while true {
         if lock.withLock({ stopRequested }) { return }
-
+        #if os(iOS)
+        Thread.current.qualityOfService = TaskPriority.worker == .background ? .background : .userInitiated
+        #endif
         do {
           try checkNAS()
           try pushAndArchive()
@@ -1010,13 +1040,23 @@ final class Worker: @unchecked Sendable {
       }
       let generation = frameGate?.closureGeneration ?? 0
       do {
-        if let core = backend as? CoreMLInferenceBackend, let next, options.prefetchOneFrame {
-          return try await core.upscale(input: input, output: output, next: { [control, frameGate] in
-            guard control.request == .none, frameGate?.isClosed != true else { return nil }
-            return next
-          }, progress: progress)
+        let perform: @Sendable () async throws -> InferenceResult = { [self] in
+          if let core = backend as? CoreMLInferenceBackend, let next, options.prefetchOneFrame {
+            return try await core.upscale(input: input, output: output, next: { [control, frameGate] in
+              guard control.request == .none, frameGate?.isClosed != true else { return nil }
+              return next
+            }, progress: progress)
+          }
+          return try await backend.upscale(input: input, output: output, progress: progress)
         }
-        return try await backend.upscale(input: input, output: output, progress: progress)
+        #if os(iOS)
+        return try await withThrowingTaskGroup(of: InferenceResult.self) { group in
+          group.addTask(priority: .worker, operation: perform)
+          return try await group.next()!
+        }
+        #else
+        return try await perform()
+        #endif
       } catch {
         guard let gate = frameGate, !(error is CancellationError), !Task.isCancelled,
           control.request == .none,
@@ -1024,7 +1064,7 @@ final class Worker: @unchecked Sendable {
         else { throw error }
         needsRebuild = true
         try? FileManager.default.removeItem(at: output)
-        report("Frame \(input.lastPathComponent) lost GPU access; retrying when the app is active")
+        report("Image \(input.lastPathComponent) lost GPU access; retrying when the app is active")
       }
     }
   }
@@ -1032,7 +1072,7 @@ final class Worker: @unchecked Sendable {
   private func finalizeEmptyWorkFolder(workPath: String, blobName: String) throws {
     let remaining = try storage.list(workPath)
     if remaining.isEmpty {
-      try storage.remove(workPath, directory: true)
+      idlePath = workPath
     } else {
       try storage.ensure(donePath)
       let dest = join(donePath, blobName)

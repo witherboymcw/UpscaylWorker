@@ -21,7 +21,7 @@ import ImageIO
         directory: URL(fileURLWithPath: CommandLine.arguments[1]))
       let config = InferenceConfiguration(
         device: device, modelName: "animevideo",
-        target: OutputSize(width: 1501, height: 829, preserveAspect: false))
+        target: OutputSize(width: 1501, height: 829))
       _ = try await backend.prepare(configuration: config)
       let second = dir.appendingPathComponent("next.png")
       try FileManager.default.copyItem(at: source, to: second)
@@ -55,7 +55,7 @@ import ImageIO
         directory: URL(fileURLWithPath: CommandLine.arguments[1]))
       _ = try await backend.prepare(
         configuration: .init(
-          device: .neuralEngine, modelName: "anime_6B", target: OutputPreset.uhd.bounds))
+          device: .neuralEngine, modelName: "anime_6B", target: OutputSize(width: 3840, height: 2160)))
       let input = dir.appendingPathComponent("1440.png")
       let output = dir.appendingPathComponent("uhd.png")
       try resizePNG(src.makeImage()!, width: 2560, height: 1440).write(to: input)

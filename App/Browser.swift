@@ -31,7 +31,7 @@ struct Locations: View {
 
   var body: some View {
     List {
-      if model.library.continueDismissed != true, let last = model.library.lastClaim {
+      if model.assignment == nil, model.library.continueDismissed != true, let last = model.library.lastClaim {
         Section("Continue where you left off") {
           Button {
             model.continueLastClaim()
@@ -69,6 +69,7 @@ struct Locations: View {
               model.library.servers.removeAll { $0.id == server.id }
               model.library.recent.removeAll { $0.server?.id == server.id }
               Vault.remove(server.id)
+              UserDefaults.standard.removeObject(forKey: server.identityKey)
               model.save()
             }
           }.contextMenu { Button("Edit connection") { editing = server } }
@@ -153,6 +154,17 @@ struct Connection: View {
   @State private var shares = [String]()
   @State private var status = ""
   @State private var busy = false
+  @State private var confirmChange = false
+  @State private var startFresh = false
+  @State private var change = Server.Change.keep
+  @State private var cancelled = false
+
+  private var original: Server? { model.library.servers.first { $0.id == server.id } }
+  private var addressChanged: Bool {
+    guard let original else { return false }
+    return original.host != server.host || original.port != server.port
+  }
+
 
   var body: some View {
     NavigationStack {
@@ -170,8 +182,11 @@ struct Connection: View {
           }
           TextField("Share", text: $server.share)
           TextField("Starting directory (optional)", text: $server.path)
-        }
+        }.disabled(startFresh)
         Section("Authentication") {
+          if startFresh {
+            Text("Enter credentials for the new destination or choose Guest. Save & Clear removes the old connection’s local records. Cancel keeps everything unchanged.")
+          }
           Toggle("Guest", isOn: $server.guest)
           if !server.guest {
             TextField("Username", text: $auth.user).textContentType(.username)
@@ -183,12 +198,14 @@ struct Connection: View {
         }
         Section {
           Button("List shares") { test(true) }
-          ForEach(shares, id: \.self) { name in Button(name) { server.share = name } }
+          ForEach(shares, id: \.self) { name in Button(name) { server.share = name }.disabled(startFresh) }
           Button("Test connection") { test(false) }
           if busy { ProgressView() }
           if !status.isEmpty { Text(status) }
         }.disabled(busy)
       }
+      .disabled(busy)
+      .interactiveDismissDisabled(busy)
       #if os(macOS)
       // The default Mac form clips overflowing rows when share discovery expands the sheet.
       .formStyle(.grouped)
@@ -203,21 +220,87 @@ struct Connection: View {
       .navigationBarTitleDisplayMode(.inline)
 #endif
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancelled = true; dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save") { save() }.disabled(
+          Button(startFresh ? "Save & Clear" : "Save") { save() }.disabled(
+              busy || (startFresh && !server.guest && auth.user.isEmpty) ||
             server.host.isEmpty || server.share.isEmpty || server.name.isEmpty
               || !(1...65535).contains(server.port))
         }
       }
-      .onAppear { if let saved = try? Vault.read(server.id) { auth = saved } }
+      .onAppear { if !startFresh, let saved = try? Vault.read(server.id) { auth = saved } }
+      .alert("Clear saved connection data?", isPresented: $confirmChange) {
+        Button("Start Fresh", role: .destructive) {
+          if change != .share && !server.guest {
+            startFresh = true
+            auth = Credentials()
+            shares = []
+            status = ""
+          } else {
+            commit(reset: true)
+          }
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(warning)
+      }
+    }
+  }
+
+  private var warning: String {
+    let reason: String
+    switch change {
+    case .share: reason = "The share changed. Your login will be kept."
+    case .machine: reason = "This is a different SMB server. The old login will be removed."
+    case .unknown: reason = "The original server ID is unavailable. Starting fresh removes the old login."
+    case .keep: return ""
+    }
+    return reason + " This removes this connection’s jobs (including cleared jobs), recent folders and local recovery data. Unfinished work may need manual recovery. Server files stay untouched."
+  }
+
+  private func checkDestination(_ action: @escaping (Server.Change) -> Void) {
+    let candidate = server
+    let old = original
+    busy = true
+    status = "Checking SMB server…"
+    Task {
+      let (previous, current) = await Task.detached {
+        let current = candidate.probeGUID()
+        let sameAddress = old?.host == candidate.host && old?.port == candidate.port
+        let previous = old?.knownGUID ?? (sameAddress || current == nil ? current : old?.probeGUID())
+        return (previous, current)
+      }.value
+      busy = false
+      status = ""
+      guard !cancelled else { return }
+      if let old, current == nil, addressChanged || old.share != server.share {
+        status = "Couldn’t verify the SMB server. Check the address and port, then try again. Nothing was cleared."
+        return
+      }
+      server.serverGUID = current ?? old?.knownGUID
+      action(old.map { server.change(from: $0, previousID: previous) } ?? .keep)
     }
   }
 
   func test(_ enumerate: Bool) {
+    if (addressChanged || original?.knownGUID != nil) && !server.guest && !startFresh {
+      checkDestination { result in
+        guard result == .keep || result == .share else {
+          status = "The saved login belongs to another or unverified server. Save the new destination before testing with new credentials."
+          return
+        }
+        runTest(enumerate)
+      }
+    } else {
+      runTest(enumerate)
+    }
+  }
+
+  private func runTest(_ enumerate: Bool) {
     busy = true
     status = ""
     var c = server
+    if startFresh || original == nil || (addressChanged && server.guest) { c.id = UUID() }
     c.path = c.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     let network = Network(
       c, auth,
@@ -244,23 +327,31 @@ struct Connection: View {
     do {
       server.path = try checked(
         server.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")), smb: true)
-      if let old = model.library.servers.first(where: { $0.id == server.id }),
-        old.host != server.host || old.share != server.share || old.port != server.port
-      {
-        status = "Add a new connection to change server or share. This protects existing jobs."
-        return
+    } catch { status = error.localizedDescription; return }
+    if startFresh {
+      commit(reset: true)
+      return
+    }
+    checkDestination { result in
+      change = result
+      let hasRecords = model.library.jobs.contains { $0.location.server?.id == server.id }
+        || model.library.recent.contains { $0.server?.id == server.id }
+        || model.library.lastClaim?.location.server?.id == server.id
+      let losesLogin = result != .share && original?.guest == false
+        && (try? Vault.read(server.id)) != nil
+      if result != .keep && (hasRecords || losesLogin) {
+        confirmChange = true
+      } else {
+        commit(reset: result != .keep)
       }
-      try Vault.save(server.guest ? Credentials() : auth, server.id)
-      model.library.servers.removeAll { $0.id == server.id }
-      model.library.servers.append(server)
-      for i in model.library.recent.indices where model.library.recent[i].server?.id == server.id {
-        model.library.recent[i].server = server
-      }
-      for i in model.library.jobs.indices
-      where model.library.jobs[i].location.server?.id == server.id {
-        model.library.jobs[i].location.server = server
-      }
-      model.save()
+    }
+  }
+
+  private func commit(reset: Bool) {
+    do {
+      let oldKey = original?.identityKey
+      try model.saveConnection(server, credentials: server.guest ? Credentials() : auth, reset: reset)
+      if let oldKey, reset || server.serverGUID != nil { UserDefaults.standard.removeObject(forKey: oldKey) }
       dismiss()
     } catch { status = error.localizedDescription }
   }
@@ -321,8 +412,8 @@ struct Browser: View {
             Button {
               model.enqueue(location)
             } label: {
-              Label("Queue this folder", systemImage: "plus.circle.fill")
-                .labelStyle(.titleAndIcon)
+              Label(model.sourceTitle ?? "Queue this folder", systemImage: "plus.circle.fill")
+                .labelStyle(ProminentButtonLabelStyle())
             }.buttonStyle(.borderedProminent)
           } else {
             Text(
@@ -507,7 +598,7 @@ private struct FolderSelection: View {
       .environment(\.defaultMinListRowHeight, 36)
       .listStyle(.inset)
       #endif
-      .navigationTitle("Select folders")
+      .navigationTitle(model.sourceTitle ?? "Select folders")
 #if os(iOS)
       .navigationBarTitleDisplayMode(.inline)
 #endif

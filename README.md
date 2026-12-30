@@ -8,6 +8,7 @@ In Settings → Workers choose GPU, ANE or Both (default on macOS 15 and iOS 18 
 Both creates two queue entries with independent claims, controls and journals.
 Start the queue to run both, or use the context menu on a pending job to start just that worker.
 Batch size controls how much work each reserves. Use smaller batches for short folders.
+On devices with 5 GB of RAM or less, only one GPU/ANE worker can be active or queued at a time, and the other worker assignment is disabled. When starting a Core ML GPU task while the NPU is available, choose whether to move it to NPU or keep it on GPU; devices with more than 5 GB of RAM can also start both.
 Only loose images are queued. Move any unprocessed images from old blob folders into the input folder after stopping old workers. A folder with only one batch may keep just one worker busy.
 Scale is shared. **Use Core ML on GPU** is enabled by default on supported systems. Both workers use `anime_6B` by default. Turn it off for the original Upscayl GPU backend. Different models can cause visible changes between frames of a video.
 
@@ -51,9 +52,9 @@ Scripts/simulator.sh
 
 ## Output sizing and timing
 
-Settings → Output size defaults to 2×. Choose native 4×, 4K UHD, 5K, 8K or Custom.
-Presets fit within the selected dimensions without cropping. For exact dimensions,
-turn off Preserve aspect ratio in Custom. Each axis must be between ¼× and 4×,
+Settings → Output Size offers 2× (default), 4×, Custom Width, Custom Height
+and Custom. A single dimension preserves the aspect ratio. Both dimensions
+set an exact output size. Each axis must be between ¼× and 4×,
 with at most 80 megapixels total. Use a fresh folder for different output settings
 because recovery keeps previously published PNGs.
 

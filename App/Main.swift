@@ -8,6 +8,7 @@ import SwiftUI
   var body: some Scene {
     #if os(macOS)
     Window("UpscaylWorker", id: "worker") { content }
+      .windowResizability(.contentMinSize)
     #else
     WindowGroup { content }
     #endif
@@ -26,7 +27,7 @@ import SwiftUI
             for: UIApplication.didReceiveMemoryWarningNotification)
         ) { _ in model.pressure() }
 #else
-        .frame(minWidth: 760, minHeight: 520)
+        .frame(minHeight: 520)
 #endif
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
           model.tick()
@@ -40,6 +41,20 @@ import SwiftUI
         } message: {
           Text(model.problem ?? "")
         }
+        .confirmationDialog(
+          "Run this task on NPU instead?",
+          isPresented: Binding(
+            get: { model.gpuStartPrompt != nil },
+            set: { if !$0 { model.gpuStartPrompt = nil } }
+          ),
+          titleVisibility: .visible
+        ) {
+          Button("Yes") { model.startPromptOnNPU() }
+          Button("No") { model.startPromptOnGPU() }
+          if !model.workerPolicy.exclusive {
+            Button("Start both GPU and NPU") { model.startPromptOnBoth() }
+          }
+        }
         #if DEBUG
           .task {
             if CommandLine.arguments.contains("--verify-worker") {
@@ -49,6 +64,39 @@ import SwiftUI
         #endif
   }
 }
+
+private extension View {
+  @ViewBuilder func compactTabTopMargin() -> some View {
+    if #available(iOS 17, macOS 14, *) {
+      contentMargins(.top, 4, for: .scrollContent)
+    } else {
+      self
+    }
+  }
+}
+
+#if os(macOS)
+// Lists don't report a minimum width for their rows. Reserve the unwrapped
+// single-column controls and progress labels, leaving sidebar sizing to macOS.
+private struct SingleColumnMinimum: ViewModifier {
+  func body(content: Content) -> some View {
+    ZStack {
+      content
+      VStack(spacing: 0) {
+        ProcessedHeading(elapsed: "0:00:00")
+        HStack {
+          Button {} label: { Label("Pause all", systemImage: "pause.fill") }
+          Button {} label: { Label("Stop all", systemImage: "stop.fill") }
+        }.buttonStyle(.borderedProminent).labelStyle(.titleAndIcon)
+      }
+      .fixedSize()
+      .padding(.horizontal, 16)
+      .hidden()
+      .accessibilityHidden(true)
+    }
+  }
+}
+#endif
 
 struct Root: View {
   @EnvironmentObject var model: Model
@@ -78,10 +126,15 @@ struct Root: View {
       }
     }
     #if os(macOS)
+    .modifier(SingleColumnMinimum())
     .environment(\.defaultMinListRowHeight, 36)
     .listStyle(.inset)
     #endif
-    .navigationTitle(sections[n].0)
+    .navigationTitle(n == 0 ? model.workerName : (n == 1 ? model.sourceTitle ?? sections[n].0 : sections[n].0))
+    #if os(iOS)
+    .navigationBarTitleDisplayMode(.inline)
+    #endif
+    .compactTabTopMargin()
   }
 
   var body: some View {
@@ -104,6 +157,9 @@ struct Root: View {
             Label(sections[n].0, systemImage: sections[n].1).tag(n)
           }
         }.navigationTitle("UpscaylWorker")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
       } detail: {
         NavigationStack { page(model.section) }.id(model.section)
       }
@@ -128,71 +184,119 @@ func duration(_ n: Int) -> String {
   String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
 }
 
-struct ChooseSourceButton: View {
-  @EnvironmentObject var model: Model
-  var body: some View {
-    Button { model.section = 1 } label: {
-      HStack(spacing: 8) {
-        Image(systemName: "folder.badge.plus").accessibilityHidden(true)
-        Text("Choose source")
-      }
-      .frame(maxWidth: .infinity, alignment: .center)
+struct ProminentButtonLabelStyle: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Label {
+      configuration.title
+    } icon: {
+      configuration.icon.foregroundStyle(.white).symbolRenderingMode(.monochrome)
     }
-    .buttonStyle(.borderedProminent)
-    .frame(maxWidth: .infinity, alignment: .center)
-    #if os(iOS)
-    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-    #endif
+    .labelStyle(.titleAndIcon)
   }
 }
 
-struct AddFoldersButton: View {
-  @EnvironmentObject private var model: Model
+struct AssignSourceButtons: View {
+  @EnvironmentObject var model: Model
+
+  private func assign(_ target: Model.Assignment) -> some View {
+    let blocked = model.workerPolicy.blocksAssignment(ane: target == .npu)
+    return Button {
+      model.assignment = target
+      model.section = 1
+    } label: {
+      Label(model.assignmentTitle(target), systemImage: target == .gpu ? "square.3.layers.3d" : "brain")
+        .labelStyle(ProminentButtonLabelStyle())
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.borderedProminent)
+    .disabled(blocked || !target.available)
+    .blur(radius: blocked ? 2 : 0)
+    .accessibilityHint(blocked ? "The other worker is running or has queued jobs." : "")
+  }
 
   var body: some View {
-    Button { model.section = 1 } label: {
-      Label("Add folders to queue", systemImage: "folder.badge.plus")
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        assign(.gpu)
+        assign(.npu)
+      }
+      VStack(spacing: 10) {
+        assign(.gpu)
+        assign(.npu)
+      }
+    }
+  }
+}
+
+private struct ProgressTime: View {
+  let label: LocalizedStringKey
+  let value: String
+
+  var body: some View {
+    HStack(spacing: 3) {
+      Text(label)
+      ZStack(alignment: .trailing) {
+        // Reserve the same space while the estimate is unknown or hours gain digits.
+        Text("888:88:88").hidden().accessibilityHidden(true)
+        Text(value)
+      }
+      .monospacedDigit()
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .fixedSize()
+    .accessibilityElement(children: .combine)
+  }
+}
+
+private struct ProcessedHeading: View {
+  let elapsed: String
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text("Processed")
+      Spacer(minLength: 0)
+      ProgressTime(label: "Elapsed", value: elapsed)
     }
   }
 }
 
 struct Dashboard: View {
+  @Environment(\.colorScheme) private var colorScheme
+  private var workerNameColor: Color {
+    // SuperBattery metric_amber (#FFB300) in dark mode, source button tint in light mode.
+    colorScheme == .dark ? Color(red: 1, green: 179.0 / 255, blue: 0) : .accentColor
+  }
+
   @EnvironmentObject var model: Model
   @State private var stopping = false
   var m: Metrics { model.metrics }
 
-  var thermal: String {
-    switch ProcessInfo.processInfo.thermalState {
-    case .nominal: return "Nominal"
-    case .fair: return "Fair"
-    case .serious: return "Serious"
-    case .critical: return "Critical"
-    @unknown default: return "Unknown"
-    }
+  private var batchFolder: String {
+    if let primary = model.slots.first { return primary.batchFolder }
+    guard let job = model.job, job.state != .completed else { return "" }
+    return Model.activeClaim(job) ?? ""
   }
 
-  var battery: String {
-#if os(iOS)
-    let device = UIDevice.current
-    guard device.batteryLevel >= 0 else { return "Unavailable" }
-    let state = device.batteryState
-    return "\(Int(device.batteryLevel * 100))% · "
-      + (state == .charging ? "Charging" : state == .full ? "Full" : "On battery")
-#else
-    return model.macPower.label
-#endif
+  #if os(iOS)
+  private var thermal: (indicator: String, description: String) {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return ("🟢", "Nominal")
+    case .fair: return ("🟡", "Fair")
+    case .serious: return ("🟠", "Serious")
+    case .critical: return ("🔴", "Critical")
+    @unknown default: return ("—", "Unknown")
+    }
   }
+  #endif
 
   private var workerStatus: some View {
     HStack {
       Image(systemName: model.running ? "waveform.path.ecg" : "square.stack.3d.up.fill")
         .font(.title).foregroundStyle(.teal).frame(width: 44)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(model.workerName).foregroundStyle(.secondary).font(.subheadline)
-        Text(
-          model.dashboardStatus
-        ).font(.title2.bold())
-      }
+      Text(model.dashboardStatus).font(.title2.bold())
     }
   }
 
@@ -204,37 +308,58 @@ struct Dashboard: View {
         LabeledContent("Location", value: job.location.title)
         LabeledContent("Source", value: job.location.source)
         if let issue = job.issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
-      } else {
-        Text("Choose a folder of images to start upscaling.").foregroundStyle(.secondary)
+        Divider()
       }
-      Divider()
       controls
       if model.running {
         let pending = model.library.queued.filter { $0.state == .pending }
         if let next = pending.first {
           LabeledContent("Up next (\(pending.count) pending)", value: next.location.source)
         }
-        AddFoldersButton().buttonStyle(.borderedProminent)
       }
+      AssignSourceButtons()
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  private func reading(_ title: LocalizedStringKey, _ value: String) -> some View {
+    HStack(spacing: 12) {
+      Text(title)
+      Spacer(minLength: 0)
+      Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .accessibilityElement(children: .combine)
+  }
+
   private var deviceReadings: some View {
     VStack(spacing: 10) {
-      LabeledContent("Memory", value: bytes(model.memory))
+      reading("Memory", bytes(model.memory))
       Divider()
-      LabeledContent("Thermal state", value: thermal)
-      Divider()
-      LabeledContent("Battery", value: battery)
+      #if os(iOS)
+      let state = thermal
+      reading("Thermals", state.indicator)
+        .accessibilityLabel("Thermals")
+        .accessibilityValue(state.description)
+      #else
+      reading("Thermals", model.temperature.map { "\($0) °C" } ?? "—")
+      #endif
     }
     .monospacedDigit()
   }
 
   private var dashboardHeader: some View {
-    HStack(alignment: .center, spacing: 24) {
-      workerPanel
-      deviceReadings.frame(maxWidth: 340)
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .center, spacing: 24) {
+        workerPanel
+        // Measure the full readings before deciding whether both panes fit.
+        deviceReadings.fixedSize(horizontal: true, vertical: false)
+      }
+      VStack(spacing: 16) {
+        workerPanel
+        Divider()
+        deviceReadings
+      }
     }
     .padding(.vertical, 6)
   }
@@ -247,66 +372,81 @@ struct Dashboard: View {
 
       ForEach(model.slots) { slot in
         let stats = slot.control.snapshot
-        Section(slot.label + " · " + stats.modelName) {
+        Section((slot.ane ? "NPU" : "GPU") + " · " + stats.modelName) {
           Text(model.library.jobs.first(where: { $0.id == slot.id })?.location.source ?? "")
           Text(stats.deviceName).font(.caption)
-          ProgressView(value: stats.frameProgress) { Text(stats.status) }
+          ProgressView(value: stats.frameProgress) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(stats.status)
+              if !stats.currentFilename.isEmpty {
+                Text(stats.currentFilename).font(.caption.monospaced()).lineLimit(1)
+              }
+            }
+          } currentValueLabel: {
+            Text("\(Int(stats.frameProgress * 100))%").monospacedDigit()
+          }
           LabeledContent("Upscaled", value: String(stats.completed))
           if stats.secondsPerFrame > 0 {
-            LabeledContent("Average", value: String(format: "%.2f s/frame · %.1f frames/h",
+            LabeledContent("Average", value: String(format: "%.2f s/image · %.1f images/h",
               stats.secondsPerFrame, stats.framesPerHour))
           }
-          HStack {
-            Button("Pause") { model.stopWorker(slot.id, .pause) }
-            if let active = model.library.queued.first(where: { $0.id == slot.id }) {
-              JobAction(job: active)
-            }
-          }.buttonStyle(.bordered).disabled(slot.control.request == .pause || slot.control.request == .stop)
+          if model.slots.count > 1 {
+            HStack {
+              Button("Pause \(slot.ane ? "NPU" : "GPU")") { model.stopWorker(slot.id, .pause) }
+              if let active = model.library.queued.first(where: { $0.id == slot.id }) {
+                JobAction(job: active)
+              }
+            }.buttonStyle(.bordered).disabled(slot.control.request == .pause || slot.control.request == .stop)
+          }
         }
       }
       Section("Progress") {
-        ProgressView(value: Double(min(m.publishedPNGs, m.sourceTotal)), total: Double(max(m.sourceTotal, 1))) {
-          Text("Processed")
-        } currentValueLabel: {
-          Text("\(m.publishedPNGs) / \(m.sourceTotal)").monospacedDigit()
+        let eta = m.secondsPerFrame > 0 && m.remaining > 0
+          ? duration(Int(m.secondsPerFrame * Double(m.remaining))) : "—"
+        VStack(spacing: 4) {
+          ProcessedHeading(elapsed: duration(model.elapsed))
+          ProgressView(value: Double(min(m.publishedPNGs, m.sourceTotal)), total: Double(max(m.sourceTotal, 1)))
+            .accessibilityLabel("Processed")
+          let count = Text("\(m.publishedPNGs) / \(m.sourceTotal)").monospacedDigit()
+          let remaining = ProgressTime(label: "ETA", value: eta)
+          ViewThatFits(in: .horizontal) {
+            HStack {
+              count
+              Spacer(minLength: 0)
+              remaining
+            }
+            VStack(alignment: .trailing) {
+              count.frame(maxWidth: .infinity, alignment: .leading)
+              remaining
+            }
+          }
+          .font(.caption).foregroundStyle(.secondary)
         }
-
-        if m.blobNumber > 0 {
-          Text("Batch \(m.blobNumber)").font(.caption.monospaced())
-        }
-
         ProgressView(value: Double(m.blobCompleted), total: Double(max(m.blobFrameTotal, m.blobCompleted, 1))) {
-          Text("Batch upscaled")
+          Text(batchFolder.isEmpty ? "This batch" : "This batch: \(batchFolder)")
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
         } currentValueLabel: {
           Text("\(m.blobCompleted) / \(m.blobFrameTotal)").monospacedDigit()
         }.tint(.teal)
-
-        if !m.currentFilename.isEmpty {
-          ProgressView(value: m.frameProgress, total: 1.0) {
-            Text(m.currentFilename).font(.caption.monospaced()).lineLimit(1)
-          } currentValueLabel: {
-            Text("\(Int(m.frameProgress * 100))%").monospacedDigit()
-          }.tint(.teal)
-        }
-
-        LabeledContent("Pending", value: "\(max(0, m.sourceTotal - m.publishedPNGs))")
-        LabeledContent("Upscaled by this device", value: "\(m.completed)")
-        LabeledContent("Failed", value: "\(m.failed)")
       }
 
-      Section("Performance") {
+      Section {
         let avgSeconds = m.secondsPerFrame
-        LabeledContent("Elapsed", value: duration(model.elapsed))
         LabeledContent(
-          "Estimated remaining",
-          value: avgSeconds > 0 && m.remaining > 0
-            ? duration(Int(avgSeconds * Double(m.remaining))) : "—")
-        LabeledContent(
-          "Average per frame",
+          "Average per image",
           value: avgSeconds > 0 ? String(format: "%.2f s", avgSeconds) : "—")
-        LabeledContent("Frames per hour", value: avgSeconds > 0 ? String(format: "%.1f", m.framesPerHour) : "—")
+        LabeledContent("Images per hour", value: avgSeconds > 0 ? String(format: "%.1f", m.framesPerHour) : "—")
         LabeledContent("Download", value: bytes(model.down) + "/s")
         LabeledContent("Upload", value: bytes(model.up) + "/s")
+      } header: {
+        let name = Text(verbatim: model.workerName).foregroundColor(workerNameColor)
+        ViewThatFits(in: .horizontal) {
+          Text("Performance on \(name)").fixedSize(horizontal: true, vertical: false)
+          name.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        }
+        .textCase(nil)
+        .accessibilityLabel("Performance on \(model.workerName)")
       }
 
       Section("Inference Engine") {
@@ -331,18 +471,25 @@ struct Dashboard: View {
         Button {
           model.stop(.pause)
         } label: {
-          Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
+          Label(model.slots.count > 1 ? "Pause all" : "Pause", systemImage: "pause.fill")
+            .labelStyle(ProminentButtonLabelStyle())
+            .frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent)
 
         Button(role: .destructive) {
           stopping = true
         } label: {
-          Label(model.slots.count > 1 ? "Stop all" : "Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
-        }.buttonStyle(.bordered)
+          HStack(spacing: 6) {
+            Image(systemName: "stop.fill").symbolRenderingMode(.monochrome)
+              .foregroundStyle(.yellow).accessibilityHidden(true)
+            Text(model.slots.count > 1 ? "Stop all" : "Stop").foregroundStyle(.white)
+          }
+          .frame(maxWidth: .infinity)
+        }.buttonStyle(.borderedProminent).tint(.red)
       }
       .disabled(!model.pendingAction.isEmpty)
       .confirmationDialog("Stop processing", isPresented: $stopping) {
-        Button("Finish current frame") { model.stop(.finishFrame) }
+        Button("Finish current image") { model.stop(.finishFrame) }
         Button("Finish current batch") { model.stop(.finishBlob) }
         Button("Stop now", role: .destructive) { model.stop(.stop) }
         Button("Cancel", role: .cancel) {}
@@ -351,13 +498,16 @@ struct Dashboard: View {
       HStack {
         if job.state != .completed {
           Button {
-            model.start(job.id)
+            model.requestStart(job.id)
           } label: {
             Label(
               job.state == .pending ? "Start" : job.state == .failed ? "Retry" : "Resume",
               systemImage: "play.fill"
-            ).frame(maxWidth: .infinity)
+            )
+              .labelStyle(ProminentButtonLabelStyle())
+              .frame(maxWidth: .infinity)
           }.buttonStyle(.borderedProminent)
+            .disabled(!model.canStart(job))
         }
         JobAction(job: job)
       }
@@ -367,14 +517,12 @@ struct Dashboard: View {
           model.continueLastClaim()
         } label: {
           Label("Continue · \(Worker.claimLabel(last.workName))", systemImage: "arrow.counterclockwise.circle.fill")
+            .labelStyle(ProminentButtonLabelStyle())
             .frame(maxWidth: .infinity)
         }.buttonStyle(.borderedProminent)
         Text(last.location.source).font(.caption).foregroundStyle(.secondary)
         Button("Dismiss suggestion") { model.dismissContinue() }
-        ChooseSourceButton()
       }
-    } else {
-      ChooseSourceButton()
     }
   }
 }

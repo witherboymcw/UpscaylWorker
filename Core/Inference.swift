@@ -94,9 +94,18 @@ final class RealInferenceBackend: InferenceBackend, @unchecked Sendable {
       lock.withLock { cancelled = false }
       size = configuration.target
       native = configuration.scale == 4 && size == nil
+      var tileSize = configuration.tileSize
+      #if os(macOS) && arch(arm64)
+        // Larger tiles reduce GPU dispatch overhead. Keep explicit and low-memory settings.
+        if tileSize == 0, configuration.device != .cpu,
+          ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024
+        {
+          tileSize = 256
+        }
+      #endif
       let cfg = UpscaleConfiguration(
         scale: 4,
-        tileSize: configuration.tileSize,
+        tileSize: tileSize,
         device: mappedDevice, modelName: configuration.modelName)
       let info = try await engine.prepare(configuration: cfg)
       return InferenceEngineInfo(
@@ -215,7 +224,7 @@ final class MockInferenceBackend: InferenceBackend, @unchecked Sendable {
       return framesRun
     }
     if let limit = failAfterFrames, count > limit {
-      throw Failure("Simulated mock failure after \(limit) frames")
+      throw Failure("Simulated mock failure after \(limit) images")
     }
 
     let steps = 5

@@ -7,7 +7,7 @@ struct QueueView: View {
   var body: some View {
     List {
       Section {
-        AddFoldersButton()
+        AssignSourceButtons()
         if model.library.queued.isEmpty {
           Text("Your queue is empty.").foregroundStyle(.secondary)
         }
@@ -18,7 +18,7 @@ struct QueueView: View {
         Section {
           if pending.contains(where: { model.canStart($0) }) {
             Button {
-              model.start()
+              model.requestStart()
               model.section = 0
             } label: {
               Label("Start queue", systemImage: "play.fill")
@@ -33,7 +33,7 @@ struct QueueView: View {
           ForEach(pending) { job in
             jobRow(job)
               .contextMenu {
-                Button("Start this worker") { model.start(job.id, together: false) }
+                Button("Start this worker") { model.requestStart(job.id, together: false) }
                   .disabled(!model.canStart(job))
               }
           }
@@ -49,7 +49,7 @@ struct QueueView: View {
           jobRow(job)
           if job.state != .completed && job.state != .active {
             Button(job.state == .failed ? "Retry" : "Resume") {
-              model.start(job.id, together: false)
+              model.requestStart(job.id, together: false)
               model.section = 0
             }.disabled(!model.canStart(job))
           }
@@ -61,7 +61,7 @@ struct QueueView: View {
           NavigationLink {
             List(model.library.clearedTasks.reversed()) { job in
               VStack(alignment: .leading, spacing: 6) {
-                Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
+                Text(job.ane == true ? "NPU" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
                 Text(job.location.source).font(.headline)
                 Text("\(job.state.rawValue.capitalized) · \(job.count) upscaled")
                   .foregroundStyle(.secondary)
@@ -106,7 +106,7 @@ struct QueueView: View {
         Results(job: job)
       } label: {
         VStack(alignment: .leading, spacing: 5) {
-          Text(job.ane == true ? "ANE" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
+          Text(job.ane == true ? "NPU" : "GPU").font(.caption.bold()).foregroundStyle(.teal)
           Text(job.location.source).font(.headline)
           Text(
             job.location.title
@@ -186,7 +186,7 @@ struct Results: View {
         }
       }
       if !claimFolder.isEmpty { LabeledContent("Active claim", value: claimFolder) }
-      if files.isEmpty { Text("No completed frames recorded yet.").foregroundStyle(.secondary) }
+      if files.isEmpty { Text("No completed images recorded yet.").foregroundStyle(.secondary) }
       ForEach(files) { r in
         VStack(alignment: .leading, spacing: 4) {
           Text(r.outputName).font(.subheadline)
@@ -201,7 +201,7 @@ struct Results: View {
         #endif
       }
     }
-    .navigationTitle("Frame results")
+    .navigationTitle("Image results")
     .task {
       claimFolder = Model.activeClaim(job) ?? ""
       let url = job.folder.appendingPathComponent("results.json")
@@ -232,53 +232,46 @@ struct SettingsView: View {
           }
       }
       Section {
-        Picker("New folder jobs", selection: Binding(
-          get: { model.library.options.newJobMode },
-          set: { model.library.options.workerMode = $0; model.save() })) {
-          ForEach(["GPU", "ANE", "Both"], id: \.self) { Text($0) }
+        LabeledContent("Device name") {
+          TextField("Device name", text: o.worker)
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
         }
+        Picker("Model for GPU", selection: o.gpuModel) {
+          ForEach(CoreMLInferenceBackend.names, id: \.self) { name in
+            Text("Core ML · \(name)").tag(Options.GPUModel.coreML(name))
+              .disabled(!Model.Assignment.npu.available)
+          }
+          ForEach(InferenceConfiguration.availableModels, id: \.self) { name in
+            let title = name.dropLast(3).replacingOccurrences(of: "-", with: " ").capitalized
+              .replacingOccurrences(of: "Ultrasharp", with: "UltraSharp")
+            Text("MoltenVK · \(title)").tag(Options.GPUModel.moltenVK(name))
+          }
+        }
+        .pickerStyle(.menu)
+        .onChange(of: o.gpuModel.wrappedValue) { _ in model.save() }
+        Picker("Model for NPU", selection: o.npuModel) {
+          ForEach(CoreMLInferenceBackend.names, id: \.self) { name in
+            Text(name).tag(name)
+          }
+        }
+        .pickerStyle(.menu)
+        .disabled(!Model.Assignment.npu.available)
+        .onChange(of: o.npuModel.wrappedValue) { _ in model.save() }
+        OutputSizeSettings(options: o)
+      } header: {
+        Text("Worker")
+      } footer: {
+        Text("Changes apply when a job starts or resumes.")
+      }
+
+      Section {
+        Stepper("GPU batch size · \(o.blobSize.wrappedValue)", value: o.blobSize, in: 1...500)
         let batch = model.library.options.aneBatchSize ?? model.library.options.blobSize
         Stepper("ANE batch size · \(batch)", value: Binding(
           get: { model.library.options.aneBatchSize ?? model.library.options.blobSize },
           set: { model.library.options.aneBatchSize = $0 }), in: 1...500)
-        Toggle("Use Core ML on GPU", isOn: Binding(
-          get: { model.library.options.usesCoreMLGPU },
-          set: { model.library.options.gpuCoreML = $0; model.save() }))
-        Picker("Core ML model", selection: Binding(
-          get: { model.library.options.coreMLModel },
-          set: { model.library.options.aneModel = $0; model.save() })) {
-          ForEach(CoreMLInferenceBackend.names, id: \.self) { Text($0) }
-        }
-      } header: {
-        Text("Workers")
-      } footer: {
-        Text("ANE requires macOS 15 or iOS 18 and a compatible device. Both creates two independent jobs per folder. Workers claim different batches. Models can produce visibly different frames. Use one worker for consistent video.")
-      }
-      Section("Worker") {
-        TextField("Name", text: o.worker)
-        Text(model.library.options.identifier.uuidString)
-          .font(.caption.monospaced())
-          .textSelection(.enabled)
-      }
-
-      Section {
-        OutputSizeSettings(options: o)
-
-        if model.library.options.usesCoreMLGPU {
-          Text("GPU and ANE use the selected Core ML model with 512 px tiles.")
-        } else {
-          Picker("Model", selection: o.modelName) {
-            ForEach(InferenceConfiguration.availableModels, id: \.self) { name in
-              Text(name.dropLast(3).replacingOccurrences(of: "-", with: " ").capitalized
-                .replacingOccurrences(of: "Ultrasharp", with: "UltraSharp")).tag(name)
-            }
-            if !InferenceConfiguration.availableModels.contains(o.modelName.wrappedValue) {
-              Text("Unavailable").tag(o.modelName.wrappedValue)
-            }
-          }
-          .pickerStyle(.menu)
-          .onChange(of: o.modelName.wrappedValue) { _ in model.save() }
-
+        if !model.library.options.usesCoreMLGPU {
           Picker("Tile size", selection: o.tileSize) {
             Text("Auto").tag(0)
             Text("64").tag(64)
@@ -286,37 +279,13 @@ struct SettingsView: View {
             Text("256").tag(256)
             Text("512").tag(512)
           }
-
-          Picker("Device", selection: o.device) {
-            Text("Automatic").tag(InferenceDevice.automatic)
-            if model.metrics.supportsGPU {
-              Text("GPU").tag(InferenceDevice.gpu)
-            }
-            if model.metrics.supportsCPU {
-              Text("CPU").tag(InferenceDevice.cpu)
-            }
-          }
-          if !model.metrics.supportsGPU {
-            Text("GPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
-          }
-          if !model.metrics.supportsCPU {
-            Text("CPU inference is unavailable on the active backend.").font(.caption).foregroundStyle(.secondary)
-          }
         }
-      } header: {
-        Text("GPU worker")
-      } footer: {
-        Text("Changes apply when a job starts or resumes.")
-      }
-
-      Section {
-        Stepper("Batch size · \(o.blobSize.wrappedValue)", value: o.blobSize, in: 1...500)
         Toggle("Prefetch next Core ML tile", isOn: o.prefetchOneFrame)
         Toggle("Read back and verify uploads", isOn: o.verifyTransfers)
       } header: {
         Text("Workload & Batches")
       } footer: {
-        Text("Each batch reserves loose images. Prefetch starts one tile of the next frame during CPU processing on devices with at least 4 GB of memory.")
+        Text("Each batch reserves loose images. Prefetch starts one tile of the next image during CPU processing on devices with at least 4 GB of memory.")
       }
 
       Section("Network & Retries") {
@@ -410,35 +379,49 @@ struct Logs: View {
 private struct OutputSizeSettings: View {
   @Binding var options: Options
   var body: some View {
-    Picker("Output size", selection: $options.outputPreset) {
+    Picker("Output Size", selection: $options.outputPreset) {
       ForEach(OutputPreset.allCases, id: \.self) { preset in
         Text(preset.rawValue).tag(preset)
       }
     }
-    if let target = Binding($options.target) {
-      if options.outputPreset == .custom {
-        dimension("Width", target.width)
-        dimension("Height", target.height)
-        Toggle("Preserve aspect ratio", isOn: target.preserveAspect)
+    if let target = options.target {
+      let fields = customFields(fallback: target)
+      if target.singleAxis != .height { dimension("Width", fields.width) }
+      if target.singleAxis != .width { dimension("Height", fields.height) }
+      if target.singleAxis != nil {
+        Text("The other dimension follows the original aspect ratio.")
+          .font(.caption).foregroundStyle(.secondary)
+      } else {
+        Text("Exact dimensions can stretch the image.")
+          .font(.caption).foregroundStyle(.secondary)
       }
-      Text(target.wrappedValue.preserveAspect
-        ? "Fit within \(target.wrappedValue.width) × \(target.wrappedValue.height) without cropping or stretching."
-        : "Exact dimensions can stretch the image.")
-        .font(.caption).foregroundStyle(.secondary)
     }
     Text("Lanczos 3 reduces the model’s 4× output to the selected size. Maximum 4× and 80 MP. Use a fresh folder when changing size.")
       .font(.caption).foregroundStyle(.secondary)
   }
 
+  // SwiftUI can still read or commit a disappearing field after the preset changes.
+  func customFields(fallback: OutputSize) -> Binding<OutputSize> {
+    Binding(
+      get: { options.target ?? fallback },
+      set: { value in
+        guard let current = options.target, current.singleAxis == fallback.singleAxis else { return }
+        options.target = value
+      })
+  }
+
   private func dimension(_ label: String, _ value: Binding<Int>) -> some View {
     LabeledContent(label) {
-      TextField("Pixels", value: value, format: .number.grouping(.never))
-        .multilineTextAlignment(.trailing)
-        .frame(maxWidth: 130)
-        #if os(iOS)
-        .keyboardType(.numberPad)
-        #endif
-      Text("px").foregroundStyle(.secondary)
+      HStack(alignment: .firstTextBaseline, spacing: 5) {
+        TextField("Pixels", value: value, format: .number.grouping(.never))
+          .multilineTextAlignment(.trailing)
+          .frame(maxWidth: 130)
+          .labelsHidden()
+          #if os(iOS)
+          .keyboardType(.numberPad)
+          #endif
+        Text("px").foregroundStyle(.secondary).fixedSize()
+      }
     }
   }
 }

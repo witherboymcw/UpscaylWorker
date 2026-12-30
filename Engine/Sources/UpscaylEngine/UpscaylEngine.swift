@@ -1,5 +1,8 @@
 import Foundation
 import Darwin
+#if os(iOS)
+import os
+#endif
 import UpscaylNative
 
 public enum UpscaleDevice: String, Sendable, Codable {
@@ -171,11 +174,28 @@ public actor UpscaleEngine {
         try Task.checkCancellation()
 
         session.clearCancellation()
-        let task = Task.detached(priority: .userInitiated) {
+        #if os(macOS)
+        let priority = TaskPriority.medium
+        #else
+        let priority = Task.currentPriority
+        #endif
+        #if os(iOS)
+        // Re-evaluate Auto for each frame. Zero uses the native 64-pixel default.
+        let tileSize: Int
+        if configuration.tileSize == 0, configuration.device != .cpu {
+            let available = os_proc_available_memory()
+            tileSize = available >= (3 << 30) ? 256 : (available >= (1 << 30) ? 128 : 64)
+        } else {
+            tileSize = configuration.tileSize
+        }
+        #else
+        let tileSize = configuration.tileSize
+        #endif
+        let task = Task.detached(priority: priority) {
             try session.process(
                 input: input,
                 scale: configuration.scale,
-                tileSize: configuration.tileSize,
+                tileSize: tileSize,
                 progress: progress
             )
         }

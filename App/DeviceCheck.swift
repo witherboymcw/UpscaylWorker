@@ -83,7 +83,7 @@
               for scale in [2, 4] {
                 options.modelName = name
                 options.scale = scale
-                options.tileSize = 64
+                options.tileSize = scale == 2 ? 0 : 64
                 options.device = .gpu
                 let info = try await engine.prepare(configuration: options.inferenceConfiguration)
                 guard info.modelName == name else { throw Failure("Incorrect model selected") }

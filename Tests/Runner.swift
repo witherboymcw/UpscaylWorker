@@ -635,14 +635,24 @@ func testFrameRetriesAfterBackgroundGPURevocation() async throws {
 func testResizeAndRates() throws {
   var o = Options()
   try check(o.outputPreset == .double, "Legacy scale")
-  o.outputPreset = .uhd
-  let box = o.target!
+  try check(OutputPreset.allCases == [.double, .native, .width, .height, .both], "Output choices")
+  let box = OutputSize(width: 3840, height: 2160)
+  o.outputPreset = .width
+  o.target?.width = 1500
+  try check(try o.target!.resolve(1000,2000) == (1500,3000), "Width ignores height")
+  o.outputPreset = .height
+  o.target?.height = 1001
+  try check(try o.target!.resolve(2000,1000) == (2002,1001), "Height ignores width")
+  let restored = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(o))
+  try check(restored.outputPreset == .height, "Single-axis settings lost")
+  o.outputPreset = .both
+  try check(try o.target!.resolve(1000,1000) == (1500,1001), "Exact custom dimensions")
   try check(try box.resolve(2560,1440) == (3840,2160), "1440p to 4K")
-  try check(try box.resolve(1440,2560) == (1215,2160), "Portrait fit")
-  o.outputPreset = .custom
-  o.target = OutputSize(width: 1051,height:723,preserveAspect:false)
+  try check(try box.resolve(1440,2560) == (3840,2160), "Exact custom size on portrait input")
+  o.outputPreset = .both
+  o.target = OutputSize(width: 1051,height:723)
   let saved = try JSONDecoder().decode(Options.self,from:JSONEncoder().encode(o))
-  try check(saved.outputPreset == .custom && saved.target == o.target, "Custom dimensions not retained")
+  try check(saved.outputPreset == .both && saved.target == o.target, "Custom dimensions not retained")
   try check(try saved.target!.resolve(600,400) == (1051,723), "Exact dimensions")
   var rejected = false
   do { _ = try box.resolve(320,200) } catch { rejected = true }
@@ -682,13 +692,33 @@ func testResizeAndRates() throws {
           var options = Options()
           let oldQueue = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(options))
           try check(oldQueue.newJobMode == "Both" && oldQueue.usesCoreMLGPU
-            && oldQueue.coreMLModel == "anime_6B", "Unexpected defaults for missing worker settings")
+            && oldQueue.npuModel == "anime_6B", "Unexpected defaults for missing worker settings")
           options.workerMode = "GPU"
           options.gpuCoreML = false
           options.aneModel = "animevideo"
           let saved = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(options))
           try check(saved.newJobMode == "GPU" && !saved.usesCoreMLGPU
-            && saved.coreMLModel == "animevideo", "Explicit worker settings were lost")
+            && saved.npuModel == "animevideo", "Explicit worker settings were lost")
+          var split = oldQueue
+          split.npuModel = "general"
+          try check(split.gpuModel == .coreML("anime_6B"), "Changing NPU changed legacy GPU")
+          split.gpuModel = .coreML("x4plus")
+          split.tileSize = 128
+          split.aneBatchSize = 7
+          let restored = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(split))
+          let gpu = restored.configuredForWorker(ane: false)
+          let npu = restored.configuredForWorker(ane: true)
+          try check(gpu.modelName == "x4plus" && gpu.device == .gpu && gpu.tileSize == 512,
+            "Core ML GPU routing")
+          try check(npu.modelName == "general" && npu.device == .neuralEngine && npu.blobSize == 7,
+            "NPU routing")
+          split.gpuModel = .moltenVK("remacri-4x")
+          let vk = split.configuredForWorker(ane: false)
+          try check(!vk.usesCoreMLGPU && vk.device == .gpu && vk.modelName == "remacri-4x"
+            && vk.tileSize == 128 && split.configuredForWorker(ane: true).modelName == "general",
+            "MoltenVK routing changed NPU settings")
+          print("PASS independent GPU and NPU models, legacy settings and persistence")
+
         }
         try testResizeAndRates()
         try await testSplitWaitAndCopyOnlyGuard()

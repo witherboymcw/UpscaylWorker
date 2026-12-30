@@ -34,8 +34,10 @@ enum Vault {
     return try JSONDecoder().decode(Credentials.self, from: data)
   }
 
-  static func remove(_ id: UUID) {
-    SecItemDelete(query(id) as CFDictionary)
+  @discardableResult
+  static func remove(_ id: UUID) -> Bool {
+    let result = SecItemDelete(query(id) as CFDictionary)
+    return result == errSecSuccess || result == errSecItemNotFound
   }
 }
 
@@ -164,6 +166,39 @@ struct Library: Codable {
     for (offset, idx) in pendingIndices.enumerated() {
       jobs[idx] = pendingJobs[offset]
     }
+  }
+
+  // Keep paths relative to the share, even if the default starting directory changes.
+  mutating func updateConnection(_ server: Server, replacing oldID: UUID) throws -> [Job] {
+    let reset = server.id != oldID
+    if let index = servers.firstIndex(where: { $0.id == oldID }) {
+      let old = servers[index]
+      if reset || old.host != server.host || old.port != server.port || old.share != server.share {
+        guard !jobs.contains(where: { $0.location.server?.id == oldID && $0.state == .active })
+        else { throw Failure("Pause jobs using this connection before changing its destination.") }
+      }
+      servers[index] = server
+    } else {
+      servers.append(server)
+    }
+    if reset {
+      let removed = jobs.filter { $0.location.server?.id == oldID }
+      jobs.removeAll { $0.location.server?.id == oldID }
+      recent.removeAll { $0.server?.id == oldID }
+      if lastClaim?.location.server?.id == oldID || removed.contains(where: { $0.id == lastClaim?.jobID }) {
+        lastClaim = nil
+        continueDismissed = nil
+      }
+      return removed
+    }
+    for i in recent.indices where recent[i].server?.id == oldID {
+      recent[i].server = server
+    }
+    for i in jobs.indices where jobs[i].location.server?.id == oldID {
+      jobs[i].location.server = server
+    }
+    if lastClaim?.location.server?.id == oldID { lastClaim?.location.server = server }
+    return []
   }
 
   func save() throws {

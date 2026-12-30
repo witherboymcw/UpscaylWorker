@@ -4,6 +4,33 @@ struct Server: Identifiable, Codable, Equatable {
   var id = UUID()
   var name = "", host = "", port = 445, share = "", path = ""
   var guest = false, sign = true, encrypt = false
+  var serverGUID: Data?
+
+  // Older saved connections have no GUID. Remember their first successful login
+  // so an address change can still be recognized after the old address goes offline.
+  var identityKey: String { "SMB.identity.\(id).\(host).\(port)" }
+  var knownGUID: Data? { serverGUID ?? UserDefaults.standard.data(forKey: identityKey) }
+
+  func probeGUID() -> Data? {
+    guard !host.isEmpty, (1...65535).contains(port) else { return nil }
+    let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+    var bytes = [UInt8](repeating: 0, count: 16)
+    guard worker_server_guid("\(name):\(port)", &bytes) != 0,
+      bytes.contains(where: { $0 != 0 }), bytes.contains(where: { $0 != 255 })
+    else { return nil }
+    return Data(bytes)
+  }
+
+  enum Change { case keep, share, machine, unknown }
+
+  func change(from old: Server, previousID: Data?) -> Change {
+    if let previousID, let serverGUID {
+      if previousID != serverGUID { return .machine }
+    } else if host.caseInsensitiveCompare(old.host) != .orderedSame || port != old.port {
+      return .unknown
+    }
+    return share.caseInsensitiveCompare(old.share) == .orderedSame ? .keep : .share
+  }
 }
 
 struct Credentials: Codable {
@@ -65,6 +92,16 @@ final class Network: Storage, @unchecked Sendable {
         throw IOFailure(code: ECONNREFUSED, path: "Network connection to \(endpoint)")
       }
       throw IOFailure(code: result == -1 ? EIO : -result, path: "Connecting to \(config.name)")
+    }
+    if let raw = smb2_get_server_guid(ctx) {
+      let actual = Data(bytes: raw, count: 16)
+      if let expected = config.knownGUID, actual != expected {
+        smb2_destroy_context(ctx)
+        throw Failure("The SMB server identity changed. Review the saved connection before continuing.")
+      }
+      if config.knownGUID == nil, actual.contains(where: { $0 != 0 }), actual.contains(where: { $0 != 255 }) {
+        UserDefaults.standard.set(actual, forKey: config.identityKey)
+      }
     }
     return ctx
   }

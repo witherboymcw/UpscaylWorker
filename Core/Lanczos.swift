@@ -60,7 +60,7 @@ final class TileRenderer: @unchecked Sendable {
     self.dst = dst
     self.w = w
     self.h = h
-    accumulated = .init(repeating: 0, count: dst.width * dst.height)
+    accumulated = w <= 512 && h <= 512 ? [] : .init(repeating: 0, count: dst.width * dst.height)
   }
 
   func consume(_ values: MLMultiArray, x: Int, y: Int, check: () throws -> Void) throws {
@@ -70,8 +70,11 @@ final class TileRenderer: @unchecked Sendable {
     let ys = LanczosAxis(input: h * 4, output: dst.height, start: y * 4, length: th).samples
     guard !xs.isEmpty, !ys.isEmpty else { return }
     let out = dst.data!.assumingMemoryBound(to: UInt8.self)
-    var plane = [Float](repeating: 0, count: tw * th)
-    var horizontal = [Float](repeating: 0, count: xs.count * th)
+    // When downsampling, convert only a few source rows at a time.
+    let direct = dst.width == w * 4
+    let rows = direct ? th : min(16, th)
+    var plane = [Float](repeating: 0, count: tw * rows)
+    var horizontal = [Float](repeating: 0, count: direct ? 0 : xs.count * th)
     var row = [Float](repeating: 0, count: xs.count)
     try values.withUnsafeBytes { raw in
       let stride = values.strides.map { $0.intValue }
@@ -79,31 +82,53 @@ final class TileRenderer: @unchecked Sendable {
       for c in 0..<3 {
         try check()
         try plane.withUnsafeMutableBufferPointer { pixels in
-          var src = vImage_Buffer(
-            data: UnsafeMutableRawPointer(
-              mutating: raw.baseAddress!.advanced(by: 2 * c * stride[1])),
-            height: UInt(th), width: UInt(tw), rowBytes: 2 * stride[2])
-          var target = vImage_Buffer(
-            data: pixels.baseAddress!, height: UInt(th), width: UInt(tw), rowBytes: tw * 4)
-          guard
-            vImageConvert_Planar16FtoPlanarF(&src, &target, vImage_Flags(kvImageNoFlags))
-              == kvImageNoError
-          else {
-            throw Failure("Unable to unpack Core ML tile")
-          }
-          var lo: Float = 0
-          var hi: Float = 1
-          vDSP_vclip(
-            pixels.baseAddress!, 1, &lo, &hi, pixels.baseAddress!, 1, vDSP_Length(pixels.count))
-          if dst.width != w * 4 {
-            for j in 0..<th {
-              if j % 128 == 0 { try check() }
+          for start in Swift.stride(from: 0, to: th, by: rows) {
+            if start % 128 == 0 { try check() }
+            let count = min(rows, th - start)
+            let offset = 2 * (c * stride[1] + start * stride[2])
+            var src = vImage_Buffer(
+              data: UnsafeMutableRawPointer(mutating: raw.baseAddress!.advanced(by: offset)),
+              height: UInt(count), width: UInt(tw), rowBytes: 2 * stride[2])
+            var target = vImage_Buffer(
+              data: pixels.baseAddress!, height: UInt(count), width: UInt(tw), rowBytes: tw * 4)
+            guard vImageConvert_Planar16FtoPlanarF(&src, &target, vImage_Flags(kvImageNoFlags)) == kvImageNoError
+            else { throw Failure("Unable to unpack Core ML tile") }
+            var lo: Float = 0, hi: Float = 1
+            vDSP_vclip(pixels.baseAddress!, 1, &lo, &hi, pixels.baseAddress!, 1, vDSP_Length(count * tw))
+            if direct { continue }
+            for j in 0..<count {
               let source = pixels.baseAddress! + j * tw
-              for (i, s) in xs.enumerated() {
-                var value: Float = 0
-                let p = source + s.first
-                for k in s.weights.indices { value += p[k] * s.weights[k] }
-                horizontal[j * xs.count + i] = value
+              let base = (start + j) * xs.count
+              if dst.width != w * 2 {
+                for (i, sample) in xs.enumerated() {
+                  var value: Float = 0
+                  let p = source + sample.first
+                  for k in sample.weights.indices { value += p[k] * sample.weights[k] }
+                  horizontal[base + i] = value
+                }
+                continue
+              }
+              var i = 0
+              while i < xs.count {
+                let sample = xs[i]
+                let p = source + sample.first
+                // For 2× output, four adjacent centers share the same twelve
+                // coefficients. Keep each lane's original summation order.
+                if i + 3 < xs.count, sample.weights.count == 12,
+                  xs[i+3].weights.count == 12, xs[i+3].first == sample.first + 6 {
+                  var sum = SIMD4<Float>.zero
+                  for k in 0..<12 {
+                    let q = p + k
+                    sum += SIMD4(q[0], q[2], q[4], q[6]) * sample.weights[k]
+                  }
+                  for n in 0..<4 { horizontal[base+i+n] = sum[n] }
+                  i += 4
+                } else {
+                  var value: Float = 0
+                  for k in sample.weights.indices { value += p[k] * sample.weights[k] }
+                  horizontal[base+i] = value
+                  i += 1
+                }
               }
             }
           }
@@ -119,6 +144,15 @@ final class TileRenderer: @unchecked Sendable {
                 var coefficient = sy.weights[k]
                 let source = data.baseAddress! + (sy.first + k) * xs.count
                 vDSP_vsma(source, 1, &coefficient, line.baseAddress!, 1, line.baseAddress!, 1, n)
+              }
+              if accumulated.isEmpty {
+                let offset = sy.index * dst.width
+                for i in xs.indices {
+                  let pos = 4 * (offset + xs[i].index)
+                  let value = min(1, max(0, line[i])) * Float(out[pos + 3])
+                  out[pos + c] = UInt8(clamping: Int(value.rounded()))
+                }
+                continue
               }
               for (i, sx) in xs.enumerated() {
                 let pos = sy.index * dst.width + sx.index

@@ -3,11 +3,44 @@ import Foundation
   import UIKit
 #endif
 
+#if os(iOS)
+import os
+#endif
+
+extension TaskPriority {
+  #if os(iOS)
+  private static let foreground = OSAllocatedUnfairLock(initialState: true)
+  static func setWorkerForeground(_ active: Bool) {
+    foreground.withLock { $0 = active }
+    #if DEBUG
+    if CommandLine.arguments.contains("--verify-worker") {
+      NSLog("Worker scheduling %@", worker == .userInitiated ? "userInitiated" : "background")
+    }
+    #endif
+  }
+  static var worker: TaskPriority {
+    foreground.withLock { $0 ? .userInitiated : .background }
+  }
+  static let workerCoordinator = TaskPriority.background
+  #else
+  static let worker = TaskPriority.medium
+  static let workerCoordinator = worker
+  #endif
+}
+
 struct Options: Codable, Equatable {
+  // The inference device is selected at runtime and is never a saved preference.
+  private enum CodingKeys: String, CodingKey {
+    case worker, identifier, workerMode, gpuCoreML, gpuCoreMLModel, aneModel, aneBatchSize
+    case target, scale, modelName, tileSize, blobSize, awake, autoResume
+    case power, prefetchOneFrame, verifyTransfers, maxRetries, networkTimeoutSeconds, verbose
+  }
+
   var worker: String
   var identifier = UUID()
   var workerMode: String?
   var gpuCoreML: Bool?
+  var gpuCoreMLModel: String?
   var aneModel: String?
   var aneBatchSize: Int?
 
@@ -20,10 +53,49 @@ struct Options: Codable, Equatable {
     if #available(macOS 15, iOS 18, *) { return workerMode ?? "Both" }
     return workerMode ?? "GPU"
   }
-  var coreMLModel: String { aneModel ?? "anime_6B" }
+  enum GPUModel: Hashable {
+    case coreML(String)
+    case moltenVK(String)
+  }
+
+  var gpuModel: GPUModel {
+    get { usesCoreMLGPU ? .coreML(gpuCoreMLModel ?? npuModel) : .moltenVK(modelName) }
+    set {
+      switch newValue {
+      case .coreML(let name):
+        gpuCoreML = true
+        gpuCoreMLModel = name
+      case .moltenVK(let name):
+        gpuCoreML = false
+        modelName = name
+      }
+    }
+  }
+
+  var npuModel: String {
+    get { aneModel ?? "anime_6B" }
+    set {
+      // Older queues shared one Core ML model. Preserve the GPU choice on the first edit.
+      if gpuCoreMLModel == nil { gpuCoreMLModel = npuModel }
+      aneModel = newValue
+    }
+  }
+
+  func configuredForWorker(ane: Bool) -> Options {
+    var result = self
+    result.device = ane ? .neuralEngine : .gpu
+    if ane {
+      result.modelName = npuModel
+      result.blobSize = aneBatchSize ?? blobSize
+      result.tileSize = 512
+    } else if case .coreML(let name) = gpuModel {
+      result.modelName = name
+      result.tileSize = 512
+    }
+    return result
+  }
 
   var target: OutputSize?
-  var customSize: Bool?
   var scale = 2
   var modelName = "digital-art-4x"
   var tileSize = 0  // 0 = Auto; otherwise 64, 128, 256, 512
